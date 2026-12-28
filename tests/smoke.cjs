@@ -157,6 +157,9 @@ app.on('browser-window-created', (_, win) => {
  const browse=[...document.querySelectorAll('.rows .row>button')]
  browse.find(b=>b.textContent.includes('Leo Park')).click()
  await wait(()=>viewport()?.querySelectorAll('article').length===6)
+ const latest=viewport().querySelector('[data-latest]').getBoundingClientRect()
+ const bounds=viewport().getBoundingClientRect()
+ if(latest.top<bounds.top-1||latest.top>bounds.bottom-24)throw Error('Last message missed on open')
  const shortcut=(shiftKey=false)=>window.dispatchEvent(new KeyboardEvent('keydown',{key:'f',ctrlKey:true,shiftKey,bubbles:true}))
  shortcut()
  await wait(()=>document.activeElement?.getAttribute('aria-label')==='Find in this view')
@@ -167,10 +170,6 @@ app.on('browser-window-created', (_, win) => {
  shortcut(true)
  await wait(()=>document.activeElement?.getAttribute('aria-label')==='Search tickets')
  if(!document.querySelector('.composer .voiceButton')||!document.querySelector('.suggestedReply .voiceButton')||!document.querySelector('.composer .attachButton'))throw Error('Missing reply or Ask tools')
- viewport().scrollTop=viewport().scrollHeight
- const latest=viewport().querySelector('[data-latest]').getBoundingClientRect()
- const bounds=viewport().getBoundingClientRect()
- if(latest.top<bounds.top-1||latest.top>bounds.bottom-24)throw Error('Last message missed on open')
  await mascot('.suggestedReply')
  const colors=['.incoming','.outgoing','.internal','.suggestedReply>textarea'].map(q=>getComputedStyle(viewport().querySelector(q)).backgroundColor)
  if(new Set(colors).size!==4)throw Error('Conversation colors are indistinguishable')
