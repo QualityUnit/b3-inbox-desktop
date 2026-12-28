@@ -5,7 +5,7 @@ on:
       target:
         description: Build selection
         type: choice
-        options: [desktop, linux-windows]
+        options: [desktop, linux-windows, linux, windows, macos]
         default: desktop
 permissions:
   contents: read
@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(inputs.target == 'linux-windows' && '["ubuntu-24.04","windows-2025"]' || '["ubuntu-24.04","windows-2025","macos-15"]') }}
+        os: ${{ fromJSON(inputs.target == 'linux' && '["ubuntu-24.04"]' || inputs.target == 'windows' && '["windows-2025"]' || inputs.target == 'macos' && '["macos-15"]' || inputs.target == 'linux-windows' && '["ubuntu-24.04","windows-2025"]' || '["ubuntu-24.04","windows-2025","macos-15"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -37,6 +37,10 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y gnome-keyring libsecret-1-0 xvfb
+          # Allow the Chromium sandbox to create user namespaces only for this runner's Electron.
+          electron="$(node -p "require('electron')")"
+          printf '%s\n' 'abi <abi/4.0>,' 'include <tunables/global>' \
+            "profile b3-desktop-ci $electron flags=(unconfined) {" '  userns,' '}' | sudo apparmor_parser -r
           export XDG_CURRENT_DESKTOP=GNOME
           xvfb-run -a dbus-run-session -- bash -ec '
             export XDG_RUNTIME_DIR="$(mktemp -d)"
