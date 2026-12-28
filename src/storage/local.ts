@@ -34,7 +34,8 @@ function exists(path: string, dir = false) {
 function sync(path: string) {
   // Node cannot open directory handles for fsync on Windows. Flush regular files everywhere.
   if (process.platform === 'win32' && lstatSync(path).isDirectory()) return
-  const fd = openSync(path, 'r')
+  // Windows FlushFileBuffers requires a writable handle.
+  const fd = openSync(path, process.platform === 'win32' ? 'r+' : 'r')
   try {
     fsyncSync(fd)
   } finally {

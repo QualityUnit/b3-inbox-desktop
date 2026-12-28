@@ -250,24 +250,30 @@ test('chat traverses pinned mesh links using pull only and never reaches the dra
   a.config.peers = [b.link('a', 'b')]
   b.config.peers = [a.link('b', 'a')]
   const A = await startMesh({ ...a.config, chat: true })
-  t.after(() => A.close())
-  const B = await startMesh({ ...b.config, chat: true })
-  t.after(() => B.close())
-  const topic = { host: group.host, department: group.scope }
-  const message = {
-    ...topic,
-    op: 'publish' as const,
-    kind: 'message' as const,
-    id: crypto.randomUUID(),
-    cipher: 'b3.1.header.data.signature',
-    ttl: 120,
+  try {
+    const B = await startMesh({ ...b.config, chat: true })
+    try {
+      const topic = { host: group.host, department: group.scope }
+      const message = {
+        ...topic,
+        op: 'publish' as const,
+        kind: 'message' as const,
+        id: crypto.randomUUID(),
+        cipher: 'b3.1.header.data.signature',
+        ttl: 120,
+      }
+      await A.chat(message)
+      const poll = { ...topic, op: 'poll' as const, after: 0 }
+      const result = await B.chat(poll)
+      assert(result.items)
+      assert.equal(result.items[0].cipher, message.cipher)
+      await assert.rejects(peerRequest(A.endpoint, A.pin, 'b'.repeat(43), '/v1/chat', message))
+      await assert.rejects(A.chat({ ...poll, department: 'different' }))
+      assert.equal(get(A), undefined)
+    } finally {
+      await B.close()
+    }
+  } finally {
+    await A.close()
   }
-  await A.chat(message)
-  const poll = { ...topic, op: 'poll' as const, after: 0 }
-  const result = await B.chat(poll)
-  assert(result.items)
-  assert.equal(result.items[0].cipher, message.cipher)
-  await assert.rejects(peerRequest(A.endpoint, A.pin, 'b'.repeat(43), '/v1/chat', message))
-  await assert.rejects(A.chat({ ...poll, department: 'different' }))
-  assert.equal(get(A), undefined)
 })
