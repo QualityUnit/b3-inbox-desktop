@@ -38,7 +38,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y gnome-keyring libsecret-1-0 xvfb
           # Allow the Chromium sandbox to create user namespaces only for this runner's Electron.
-          electron="$(node -p "require('electron')")"
+          node -e "require('electron')"
+          electron="$PWD/node_modules/electron/dist/electron"
+          test -x "$electron"
           printf '%s\n' 'abi <abi/4.0>,' 'include <tunables/global>' \
             "profile b3-desktop-ci $electron flags=(unconfined) {" '  userns,' '}' | sudo apparmor_parser -r
           export XDG_CURRENT_DESKTOP=GNOME
