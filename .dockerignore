@@ -1,0 +1,11 @@
+**
+!Dockerfile
+!package.json
+!package-lock.json
+!src/
+!src/team/
+!src/team/server.ts
+!src/team/protocol.ts
+!src/team/transition.ts
+!src/peer/
+!src/peer/*.ts

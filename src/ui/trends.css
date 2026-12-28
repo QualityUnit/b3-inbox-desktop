@@ -1,0 +1,375 @@
+.analysis {
+  padding: 18px 26px;
+  overflow: auto;
+}
+.analysis .line,
+.summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.analysis p,
+.analysis small {
+  color: var(--muted);
+}
+.summary {
+  margin: 18px 0;
+  padding: 16px;
+  background: var(--soft);
+  border-radius: 12px;
+}
+.summary strong {
+  font-size: 20px;
+  margin-right: 5px;
+}
+.split,
+.answers {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: 22px;
+  overflow-wrap: anywhere;
+}
+.ranking button {
+  display: grid;
+  grid-template-columns: 1fr auto 40px;
+  text-align: left;
+  width: 100%;
+  margin: 4px 0;
+  gap: 6px;
+  padding: 12px;
+}
+.ranking button.active {
+  background: var(--tint);
+}
+.ranking i {
+  grid-column: 1/-1;
+  background: var(--teal);
+  height: 4px;
+  border-radius: 4px;
+}
+.ranking small {
+  text-align: right;
+}
+.bars {
+  height: 150px;
+  display: flex;
+  align-items: end;
+  gap: 2px;
+  border-bottom: 1px solid var(--line);
+  margin: 35px 0 8px;
+  background: repeating-linear-gradient(0deg, #edf1f3 0 1px, transparent 1px 50px);
+}
+.bars div {
+  position: relative;
+  flex: 1;
+  background: #178778;
+  border-radius: 3px 3px 0 0;
+}
+.bars div:hover {
+  background: #2155a5;
+}
+.bars small {
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 10px;
+}
+.analysis details,
+.audit > .line {
+  margin: 14px 0;
+}
+.analysis summary {
+  cursor: pointer;
+  padding: 7px 0;
+}
+.analysis .example {
+  display: block;
+  white-space: normal;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.answers p {
+  white-space: pre-wrap;
+}
+.audit progress {
+  width: 100%;
+}
+.audit input[type='checkbox'] {
+  width: auto;
+}
+.analysis .scorecard {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  border-radius: 16px;
+  background: linear-gradient(115deg, #eef8f4, #f6f9fa);
+  padding: 20px;
+  margin-top: 18px;
+}
+.scorecard h3 {
+  margin: 0 0 5px;
+  font-size: 19px;
+  letter-spacing: -0.4px;
+}
+.scoreDial {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 108px;
+  aspect-ratio: 1;
+  border-radius: 50%;
+}
+.scoreDial b {
+  display: grid;
+  place-items: center;
+  width: 84px;
+  aspect-ratio: 1;
+  background: white;
+  border-radius: 50%;
+  font-size: 23px;
+}
+.outcomes {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+  flex-wrap: wrap;
+}
+.outcomes span {
+  border-radius: 8px;
+  background: #fff2d6;
+  padding: 4px 10px;
+  text-transform: capitalize;
+}
+.outcomes .match {
+  color: #08685e;
+  background: #d6f1e7;
+}
+.outcomes .different,
+.outcomes .gap {
+  background: #ffdfd7;
+  color: #823922;
+}
+.analysis .volume {
+  color: var(--teal);
+  font-size: 12px;
+}
+.analysis .bars {
+  margin-top: 14px;
+  gap: 3px;
+}
+.analysis .bars div {
+  height: 100%;
+  display: flex;
+  align-items: end;
+  background: #e8f1ef70;
+  border-radius: 7px;
+  min-width: 0;
+}
+.analysis .bars div.focus {
+  background: #d6e5e9;
+}
+.bars i {
+  display: block;
+  width: 100%;
+  border-radius: 6px 6px 0 0;
+}
+.ranking button {
+  position: relative;
+  overflow: hidden;
+}
+.ranking button::after {
+  content: '';
+  position: absolute;
+  bottom: 12px;
+  left: 12px;
+  right: 12px;
+  height: 4px;
+  border-radius: 5px;
+  background: #0b79611a;
+}
+.ranking button i {
+  border-radius: 4px;
+}
+.analysis .bars + .line small {
+  margin: 0;
+}
+.atlas {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 230px;
+  gap: 18px;
+  margin: 6px 0 18px;
+}
+.atlas svg {
+  display: block;
+  height: auto;
+  width: 100%;
+  touch-action: none;
+  cursor: crosshair;
+  user-select: none;
+  background:
+    radial-gradient(#d5dfe6 0.8px, transparent 1px) 0 0/18px 18px,
+    #f6f9fa;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  margin-bottom: 8px;
+}
+.atlas circle {
+  cursor: pointer;
+}
+.atlas circle:hover {
+  stroke: #112f32;
+  stroke-width: 2;
+}
+.map-key,
+.map-list {
+  max-height: 360px;
+  overflow: auto;
+}
+.map-key button {
+  justify-content: start;
+  width: 100%;
+  margin-bottom: 5px;
+  border-color: transparent;
+}
+.map-key button[aria-pressed='true'] {
+  background: var(--tint);
+  border-color: var(--teal);
+}
+.map-key b {
+  margin-left: auto;
+}
+.map-key i {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+.map-list {
+  max-height: 145px;
+}
+.map-list label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  padding: 5px;
+}
+.map-list input {
+  width: auto;
+}
+@media (max-width: 800px) {
+  .atlas {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .map-key {
+    max-height: 140px;
+  }
+}
+.replay {
+  background: var(--soft);
+  padding: 10px;
+  border-radius: 12px;
+  margin: 10px 0;
+}
+.replay input {
+  flex: 1;
+  accent-color: var(--teal);
+}
+.overlap .atlas {
+  grid-template-columns: minmax(0, 1fr) 250px;
+}
+.overlap .atlas rect {
+  cursor: pointer;
+}
+.overlap select {
+  width: 100%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .overlap circle {
+    transition:
+      cx 0.8s,
+      cy 0.8s;
+  }
+}
+@media (max-width: 800px) {
+  .overlap .atlas {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.atlas .bubbles,
+.bubble {
+  cursor: pointer;
+}
+.bubble text {
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .bubble {
+    transition: transform 0.85s ease;
+  }
+  .bubble circle {
+    transition: r 0.85s ease;
+  }
+}
+.atlas svg.bubbles {
+  background:
+    radial-gradient(#c0edff20 1px, transparent 1px) 0 0/24px 24px,
+    radial-gradient(ellipse at 42% 20%, #19384a, #0c192c 90%);
+  border: 0;
+}
+.atlas .bubble:hover circle {
+  stroke: #fff;
+}
+.owl-note {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 6px 0;
+}
+.owl-note img {
+  width: 72px;
+  height: auto;
+}
+.owl-note div {
+  position: relative;
+  padding: 13px 18px;
+  border-radius: 16px;
+  background: #e4f4ef;
+  color: #07534c;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.owl-note div:before {
+  content: '';
+  position: absolute;
+  left: -5px;
+  top: 50%;
+  width: 12px;
+  height: 12px;
+  background: inherit;
+  transform: translateY(-50%) rotate(45deg);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .bubble circle {
+    transition:
+      r 0.85s ease,
+      stroke-dasharray 0.85s ease;
+  }
+  .bubble {
+    transition:
+      transform 0.85s ease,
+      opacity 0.25s;
+  }
+  .owl-note div {
+    animation: insight 0.35s ease-out;
+  }
+  @keyframes insight {
+    from {
+      opacity: 0.3;
+      transform: translateY(4px);
+    }
+  }
+}

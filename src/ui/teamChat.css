@@ -1,0 +1,418 @@
+dialog.teamChat {
+  width: min(1130px, 96vw);
+  height: min(850px, 90vh);
+  overflow: hidden;
+}
+.teamChat header {
+  padding: 0 16px;
+}
+.teamChat header h2 {
+  flex: 0 0 auto;
+  margin-right: auto;
+}
+.teamChat .tcTag {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 60%;
+  padding: 5px 9px;
+  border-radius: 20px;
+  background: var(--tint);
+  color: var(--teal);
+  font-size: 12px;
+}
+.teamChat small {
+  margin-left: 0;
+}
+.teamChat button[aria-pressed='true'],
+.tcRail .nav[aria-current='page'] {
+  background: var(--tint);
+  color: var(--teal);
+  border-color: #b3dfd5;
+}
+.tcSurface {
+  min-height: 0;
+  display: grid;
+  grid-template-columns: clamp(196px, 24%, 270px) minmax(0, 1fr);
+  flex: 1;
+}
+.tcRail,
+.tcRoom,
+.tcEmpty,
+.tcCreate,
+.tcSettings {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+.tcRail {
+  background: var(--soft);
+  border-right: 1px solid var(--line);
+}
+.tcRailList {
+  padding: 0 12px 12px;
+  overflow: auto;
+  flex: 1;
+}
+.tcRailList h4 {
+  margin: 16px 8px 8px;
+}
+.tcRailList .line h4 {
+  margin: 0 8px;
+}
+.tcRailList .line {
+  margin: 4px 0;
+}
+.tcRailList p {
+  color: var(--muted);
+  padding: 4px 9px;
+}
+.tcRailList button.nav {
+  padding: 8px;
+  line-height: 20px;
+}
+.tcFind {
+  display: flex;
+  align-items: center;
+  margin: 15px 12px 10px;
+  padding-left: 9px;
+  background: white;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  color: var(--muted);
+}
+.tcFind input {
+  width: 100%;
+  padding: 8px;
+  border: 0;
+  background: transparent;
+  color: #20292f;
+}
+.tcSelf {
+  padding: 14px;
+  border-top: 1px solid var(--line);
+}
+.tcSelf small {
+  margin-left: auto;
+}
+.tcHeading {
+  padding: 10px 20px;
+  min-height: 60px;
+  border-bottom: 1px solid var(--line);
+}
+.tcHeading > svg {
+  width: 20px;
+  height: 20px;
+  color: var(--muted);
+}
+.tcHeading strong {
+  font-size: 15px;
+  letter-spacing: -0.02em;
+}
+.tcHeading button,
+.tcInsight button,
+.tcThread button {
+  font-size: 12px;
+  padding: 6px 9px;
+}
+.tcTitle {
+  min-width: 0;
+  flex: 1;
+}
+.tcAvatar {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  font-size: 12px;
+  font-weight: 650;
+}
+.tcRail .tcAvatar {
+  width: 24px;
+  height: 24px;
+  font-size: 10px;
+  border-radius: 8px;
+}
+.tcAvatar i {
+  position: absolute;
+  bottom: -2px;
+  right: -2px;
+  width: 10px;
+  height: 10px;
+  border: 2px solid white;
+  border-radius: 50%;
+  background: #aeb8bf;
+}
+.tcAvatar i.online {
+  background: #159a78;
+}
+.tcShade0 {
+  background: #c9e8e2;
+  color: #176856;
+}
+.tcShade1 {
+  background: #fbebce;
+  color: #875310;
+}
+.tcShade2 {
+  background: #e0eafb;
+  color: #395c92;
+}
+.tcShade3 {
+  background: #f9e3ed;
+  color: #983b62;
+}
+.tcShade4 {
+  background: #ebe5fe;
+  color: #5a4785;
+}
+.tcLog {
+  overflow: auto;
+  min-height: 0;
+  flex: 1;
+  padding: 12px 15px;
+}
+.tcDate {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 550;
+  margin: 10px auto;
+}
+.tcDate:before,
+.tcDate:after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}
+.tcMessage {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 9px 10px;
+  border-radius: 9px;
+}
+.tcMessage:hover,
+.tcMessage:focus-within {
+  background: var(--soft);
+}
+.tcMessage.tcPicked {
+  background: var(--tint);
+}
+.tcText {
+  flex: 1;
+  min-width: 0;
+}
+.tcText p,
+.tcWarning {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.tcText p {
+  line-height: 1.55;
+  font-size: 14px;
+  margin-top: 3px;
+}
+.tcText time {
+  margin-left: 0;
+  font-size: 11px;
+}
+.tcText button.link {
+  font-size: 12px;
+  margin-top: 4px;
+  padding-left: 0;
+}
+.tcMessage input[type='checkbox'] {
+  margin: 8px;
+}
+.tcMessage .tcReply {
+  color: var(--muted);
+}
+.tcMessage .tcReply:hover {
+  color: var(--teal);
+}
+.tcIncoming,
+.tcThread {
+  border-radius: 0;
+  background: var(--soft);
+  color: var(--teal);
+  border-width: 0 0 1px;
+  padding: 8px 20px;
+  justify-content: flex-start;
+}
+.tcIncoming {
+  background: var(--tint);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.tcThread small {
+  margin-left: auto;
+}
+.tcRoom .tcComposer,
+.tcInsight {
+  flex: none;
+  padding: 10px 12px;
+  margin: 6px 16px 15px;
+  border: 1px solid #d5dee0;
+  border-radius: 14px;
+  box-shadow: 0 2px 6px #15352a09;
+}
+.tcComposer:focus-within {
+  border-color: var(--teal);
+  box-shadow: 0 0 0 2px var(--tint);
+}
+.tcComposer textarea {
+  width: 100%;
+  resize: vertical;
+  min-height: 48px;
+  max-height: 22vh;
+  padding: 4px 5px 8px;
+  background: transparent;
+  border: 0;
+  font-size: 14px;
+  outline: none;
+}
+.tcComposer .primary {
+  padding: 7px 12px;
+}
+.tcComposer small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tcFile {
+  max-width: 100%;
+  min-width: 0;
+  padding: 5px 9px;
+  font-size: 12px;
+  background: var(--soft);
+  color: var(--teal);
+}
+.tcText .tcFile {
+  margin-top: 5px;
+}
+.tcInsight {
+  display: grid;
+  gap: 10px;
+  overflow: auto;
+  max-height: 40%;
+}
+.tcInsight textarea {
+  width: 100%;
+  resize: vertical;
+}
+.tcInsight .line {
+  flex-wrap: wrap;
+}
+.tcWarning {
+  padding: 8px 14px;
+  background: #fff2df;
+  color: #8f4b14;
+}
+.teamChat [role='alert'] {
+  color: #a53624;
+}
+.tcEmpty {
+  height: 100%;
+  padding: 24px 18px;
+  gap: 10px;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+.tcEmpty p,
+.tcSettings p,
+.tcInsight p,
+.tcCreate p {
+  color: var(--muted);
+  font-size: 13px;
+  max-width: 50ch;
+}
+.tcEmpty .bub,
+.tcSettings .bub {
+  width: 80px;
+  height: 80px;
+}
+.tcSettings,
+.tcCreate {
+  overflow: auto;
+  padding: 24px;
+}
+.tcSettings form,
+.tcCreate {
+  width: min(100%, 480px);
+  gap: 14px;
+  margin: auto;
+}
+.tcSettings form {
+  flex: none;
+}
+.tcSettings label,
+.tcCreate label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.tcSettings input[type='number'] {
+  width: 75px;
+}
+.tcCreate {
+  align-self: center;
+  max-height: 100%;
+}
+.tcPick {
+  overflow: auto;
+  min-height: 60px;
+  max-height: 32vh;
+}
+.tcPick label {
+  padding: 6px 0;
+  overflow-wrap: anywhere;
+}
+.tcPick small {
+  max-width: 40%;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  margin-left: auto;
+}
+@media (max-width: 720px) {
+  .tcSurface {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .tcSelf,
+  .tcFind,
+  .tcRailList h4,
+  .teamChat .tcTag {
+    display: none;
+  }
+  .tcRailList {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    padding: 5px 10px;
+    flex: auto;
+  }
+  .tcRailList button.nav {
+    width: auto;
+    max-width: 190px;
+    flex: none;
+    margin: 0;
+  }
+  .tcRoom .tcComposer,
+  .tcInsight {
+    margin: 6px;
+  }
+  .tcHeading {
+    padding: 8px 14px;
+  }
+  .tcLog {
+    padding: 8px;
+  }
+}

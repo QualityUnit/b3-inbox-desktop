@@ -1,0 +1,99 @@
+dialog.notebook {
+  width: min(1220px, 96vw);
+  height: 86vh;
+}
+.book {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) 28%;
+  flex: 1;
+  min-height: 0;
+  border-bottom: 1px solid var(--line);
+}
+.book > div {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  overflow: auto;
+  min-width: 0;
+}
+.shelf,
+.coach {
+  background: var(--soft);
+}
+.book :is(input, textarea, select) {
+  width: 100%;
+  padding: 9px;
+}
+.book button {
+  justify-content: center;
+  flex-shrink: 0;
+}
+.shelf button {
+  text-align: left;
+  overflow-wrap: anywhere;
+  justify-content: start;
+  border: 0;
+  background: transparent;
+  height: auto;
+}
+.book .chosen {
+  color: var(--teal);
+  background: var(--tint);
+}
+.book small {
+  color: var(--muted);
+}
+.tools {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.tools button {
+  padding: 5px 8px;
+}
+.page > strong {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.paper,
+.page > textarea {
+  overflow: auto;
+  flex: 1;
+  min-height: 120px;
+  line-height: 1.65;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+.paper .tiptap {
+  min-height: 100%;
+  outline: none;
+}
+.paper table {
+  border-collapse: collapse;
+}
+.paper td,
+.paper th {
+  border: 1px solid var(--line);
+  padding: 4px;
+}
+.coach textarea {
+  min-height: 110px;
+}
+.book pre,
+.turn {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 10px;
+  background: white;
+  border-radius: 10px;
+}
+.turn:nth-of-type(even) {
+  background: var(--tint);
+}
+.notebook [role='status'] {
+  padding: 10px 18px;
+  overflow-wrap: anywhere;
+  color: var(--teal);
+}

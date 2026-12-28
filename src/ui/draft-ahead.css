@@ -1,0 +1,29 @@
+.draft-ahead {
+  display: grid;
+  gap: 7px;
+  margin: 12px 0;
+}
+.draft-ahead [role='group'] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.draft-ahead [role='group'] button {
+  min-height: 32px;
+  padding: 5px 11px;
+}
+.draft-ahead button[aria-pressed='true'] {
+  color: var(--teal);
+  background: var(--tint);
+  border-color: var(--teal);
+}
+.draft-ahead [role='group'] input[type='number'] {
+  flex: none;
+  width: 76px;
+  min-width: 0;
+  padding: 6px 8px;
+}
+.draft-ahead small {
+  color: var(--muted);
+}

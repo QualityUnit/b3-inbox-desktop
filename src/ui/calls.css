@@ -1,0 +1,169 @@
+.calls {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  padding: 6px 16px;
+  border-bottom: 1px solid var(--line);
+  max-height: 48vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  flex-shrink: 0;
+}
+.calls button {
+  font-size: 12px;
+  padding: 6px 10px;
+}
+.calls button svg {
+  height: 15px;
+  width: 15px;
+}
+.calls.off button {
+  background: var(--soft);
+  border-color: transparent;
+  color: var(--teal);
+}
+.calls .callRoster {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  width: 100%;
+  max-height: 112px;
+  overflow: auto;
+}
+.calls .callRoster label {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  cursor: pointer;
+}
+.calls [role='alert'] {
+  width: 100%;
+  color: #b43e35;
+}
+.calls.on [role='alert'] {
+  color: #ffb6a7;
+}
+.calls.on {
+  background: #102e30;
+  color: #f0fbf9;
+  padding-block: 12px;
+}
+.calls.on button {
+  background: #284e51;
+  color: #f0fbf9;
+  border-color: transparent;
+}
+.calls.on button:hover:not(:disabled) {
+  background: #366466;
+}
+.calls.on .callEnd {
+  margin-left: auto;
+  background: #bb382d;
+}
+.calls.on .callEnd:hover {
+  background: #a82c23;
+}
+.callInvite {
+  flex: 1 1 124px;
+}
+.calls .callStatus {
+  font-size: 12px;
+  letter-spacing: 0.02em;
+}
+.callStatus b {
+  color: #8ce4cf;
+}
+.callTiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
+  gap: 5px;
+  width: 100%;
+  max-height: 31vh;
+  overflow: auto;
+}
+.callTile {
+  isolation: isolate;
+  position: relative;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: #1a4144;
+  border-radius: 9px;
+  height: clamp(90px, 15vh, 145px);
+}
+.callTile.enlarged {
+  grid-row: 1;
+  grid-column: 1/-1;
+  height: 30vh;
+}
+.callTile video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  z-index: -1;
+}
+.callTile span {
+  position: absolute;
+  bottom: 5px;
+  left: 5px;
+  max-width: 90%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  background: #061b1ecc;
+  color: white;
+  border-radius: 5px;
+  font-size: 11px;
+  padding: 2px 6px;
+}
+.callTile strong {
+  font-size: 22px;
+  border-radius: 50%;
+  background: #32615f;
+  width: 46px;
+  height: 46px;
+  text-align: center;
+  line-height: 46px;
+  margin-bottom: 12px;
+}
+.callTile button.icon {
+  position: absolute;
+  right: 5px;
+  top: 5px;
+  color: white;
+}
+.calls .sharePermissions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  flex-basis: 100%;
+  font-size: 12px;
+}
+.calls button[aria-pressed='true'] {
+  background: #17675d;
+}
+.callTile video[tabindex='0'] {
+  z-index: 0;
+  cursor: crosshair;
+  touch-action: none;
+}
+.callTile video[tabindex='0']:focus {
+  outline: 2px solid #85f4db;
+  outline-offset: -2px;
+}
+.callTile span {
+  pointer-events: none;
+}
+.calls.on:has(video[tabindex='0']):has(.enlarged) {
+  max-height: 85vh;
+}
+.calls:has(video[tabindex='0']) .callTiles.expanded {
+  max-height: 60vh;
+}
+.calls:has(video[tabindex='0']) .enlarged {
+  height: 58vh;
+}

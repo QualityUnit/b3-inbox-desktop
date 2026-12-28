@@ -1,0 +1,123 @@
+.shell > aside {
+  overflow: hidden;
+}
+.shell > aside .brand {
+  padding-block: 5px;
+}
+.shell > aside .brand .bub {
+  width: 40px;
+  height: 40px;
+}
+.shell > aside button.nav {
+  padding: 6px 9px;
+  gap: 8px;
+  font-size: 13px;
+}
+.sidebarSections {
+  flex: 1 1 auto;
+  overflow: auto;
+  min-height: 0;
+  scrollbar-width: thin;
+  scrollbar-color: #c3ced4 transparent;
+}
+.sideGroup {
+  padding: 5px 0 7px;
+  border-top: 1px solid #d6dfe5;
+}
+.sideGroup[data-drop='before'] {
+  box-shadow: inset 0 2px var(--teal);
+}
+.sideGroup[data-drop='after'] {
+  box-shadow: inset 0 -2px var(--teal);
+}
+.sideHeading,
+.moveSection,
+.dragHandle {
+  display: flex;
+  align-items: center;
+}
+.sideHeading {
+  min-height: 29px;
+}
+.sideHeading button,
+.sideSummary {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #516370;
+  height: 26px;
+  gap: 4px;
+}
+.sideHeading button:hover:not(:disabled),
+.sideSummary:hover {
+  color: var(--teal);
+  background: #e2ebee;
+}
+.sideHeading svg {
+  width: 14px;
+  height: 14px;
+}
+.sideToggle {
+  min-width: 0;
+  flex: 1;
+  justify-content: flex-start;
+  font-size: 10.5px;
+  text-transform: uppercase;
+  font-weight: 700;
+  letter-spacing: 0.055em;
+}
+.sideToggle[aria-expanded='false'] svg {
+  transform: rotate(-90deg);
+}
+.dragHandle {
+  color: #98aab6;
+  cursor: grab;
+  padding: 6px 3px 6px 0;
+}
+.dragHandle svg {
+  pointer-events: none;
+}
+.moveSection {
+  opacity: 0;
+}
+.sideHeading:hover .moveSection,
+.sideHeading:focus-within .moveSection {
+  opacity: 1;
+}
+.moveSection button {
+  width: 21px;
+}
+.sideSummary {
+  width: 100%;
+  justify-content: flex-start;
+  font-size: 11px;
+  color: var(--teal);
+  padding-inline: 17px 4px;
+}
+.sidebarSections .departments {
+  min-height: 0;
+  max-height: clamp(125px, 25vh, 320px);
+  scrollbar-width: thin;
+}
+.sideLink {
+  padding: 5px 0;
+}
+.sideLink + .sideLink {
+  border-top: 0;
+  padding-top: 0;
+}
+.sideLink .nav {
+  flex: 1;
+  min-width: 0;
+  height: 34px;
+  margin: 0;
+}
+.sideLink .moveSection:not(:focus-within) {
+  display: none;
+}
+.sideLink .sideHeading:is(:hover, :focus-within) .moveSection {
+  display: flex;
+}
+.sideLink .sideHeading:is(:hover, :focus-within) small {
+  display: none;
+}

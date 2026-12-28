@@ -1,0 +1,124 @@
+.agentBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-top: 1px solid #d6dfe5;
+  padding: 10px 0;
+  gap: 3px;
+}
+.agentPicker {
+  position: relative;
+}
+.agentBar button.icon,
+.agentStatus {
+  color: #465865;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 34px;
+  min-width: 32px;
+}
+.agentBar svg {
+  width: 18px;
+  height: 18px;
+}
+.agentBar button.agentToggle {
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 4px 6px;
+  gap: 3px;
+}
+.agentBar .agentToggle svg {
+  width: 12px;
+}
+.agentBar img {
+  height: 21px;
+  width: 21px;
+  object-fit: contain;
+}
+.agentBar button.icon:hover,
+.agentBar .agentToggle[aria-expanded='true'] {
+  background: #e0eae9;
+  color: var(--teal);
+}
+.agentStatus.isLive {
+  color: #087b60;
+}
+.agentStatus {
+  position: relative;
+  cursor: help;
+}
+.agentStatus:focus-visible::after {
+  content: attr(aria-label);
+  position: absolute;
+  bottom: 40px;
+  left: -48px;
+  background: #1f3038;
+  color: white;
+  border-radius: 6px;
+  padding: 7px 10px;
+  font-size: 12px;
+  white-space: nowrap;
+  z-index: 5;
+}
+.agentChoices {
+  position: absolute;
+  bottom: 44px;
+  left: 0;
+  z-index: 10;
+  width: 268px;
+  max-height: calc(100vh - 80px);
+  overflow: auto;
+  background: white;
+  border-radius: 14px;
+  padding: 8px;
+  box-shadow: 0 12px 40px #17314b26;
+  border: 1px solid var(--line);
+  font-size: 13px;
+}
+.shell > aside:has(.agentChoices) {
+  overflow: visible;
+}
+.agentChoices strong {
+  display: block;
+  padding: 7px 10px;
+}
+.agentChoices p {
+  margin: 6px 10px 10px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: #526373;
+  overflow-wrap: anywhere;
+}
+.agentChoices p[role='alert'] {
+  color: #a0392c;
+}
+.agentChoices button {
+  width: 100%;
+  padding: 8px 10px;
+  justify-content: flex-start;
+  border: 0;
+  gap: 10px;
+  font-size: 13px;
+}
+.agentChoices button:not(.primary) {
+  background: white;
+}
+.agentChoices button[aria-pressed='true'] {
+  background: #e3f3ef;
+  color: var(--teal);
+  opacity: 1;
+}
+.agentChoices button:not(.primary):hover:not(:disabled) {
+  background: #eff4f6;
+}
+.agentChoices .agentConfig {
+  border-top: 1px solid var(--line);
+  margin-top: 5px;
+  border-radius: 0;
+  color: var(--muted);
+}
+.agentChoices .primary {
+  justify-content: center;
+}

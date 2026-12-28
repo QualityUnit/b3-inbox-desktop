@@ -1,0 +1,68 @@
+.ticketOps {
+  padding: 18px 22px;
+  max-height: 70vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.ticketOps form,
+.ticketOps label,
+.opsChoices {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.ticketOps form,
+.opsGrid {
+  margin-top: 16px;
+}
+.opsGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(224px, 100%), 1fr));
+  gap: 7px;
+}
+.opsGrid button,
+.opsChoices button {
+  justify-content: flex-start;
+  text-align: left;
+  min-height: 40px;
+}
+.opsChoices {
+  max-height: 30vh;
+  overflow: auto;
+  gap: 4px;
+}
+.opsChoices button[aria-pressed='true'] {
+  border-color: currentColor;
+  color: var(--accent);
+}
+.ticketOps .danger,
+.ticketOps [role='alert'] {
+  color: #cc4433;
+}
+.ticketOps .line {
+  flex-wrap: wrap;
+}
+.ticketOps input,
+.ticketOps textarea {
+  width: 100%;
+  min-width: 0;
+}
+.actionBar {
+  flex: 1 0 32px;
+  min-width: 32px;
+  display: flex;
+  gap: 2px;
+  justify-content: flex-end;
+}
+.actionBar button.icon {
+  width: 32px;
+  height: 32px;
+  flex: none;
+  color: #355467;
+}
+.ticketNav:has(.actionBar) > .truncate {
+  max-width: 23%;
+}
+.ticketNav:has(.actionBar) > .ticketLink {
+  max-width: 28%;
+}

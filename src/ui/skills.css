@@ -1,0 +1,67 @@
+dialog.skills {
+  width: 620px;
+}
+.skills header h2 {
+  flex: 1;
+}
+.skills .skills-body {
+  padding: 18px 24px;
+  overflow-wrap: anywhere;
+}
+.skills fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.skills .line {
+  gap: 12px;
+}
+.skills .line code {
+  flex: 1;
+  min-width: 0;
+}
+.skills label:not(.line) {
+  display: grid;
+  gap: 6px;
+  margin: 12px 0 6px;
+  font-weight: 600;
+}
+.skills input,
+.skills textarea,
+.skills select {
+  min-width: 0;
+  font-weight: 400;
+}
+.skills textarea {
+  resize: vertical;
+  min-height: 120px;
+}
+.skills h3 {
+  margin: 20px 0 12px;
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+  font-size: 15px;
+}
+.skills p {
+  font-size: 12px;
+  color: var(--muted);
+  margin: 7px 0 12px;
+}
+.skills p.skills-account {
+  color: var(--teal);
+  font-weight: 600;
+  margin: 0;
+}
+.skills pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--soft);
+  border: 1px solid var(--line);
+  padding: 16px;
+  border-radius: 8px;
+  font-size: 12px;
+}
+.skills li {
+  margin: 6px 0;
+}

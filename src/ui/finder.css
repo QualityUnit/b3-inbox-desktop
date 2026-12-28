@@ -1,0 +1,121 @@
+.guide-finder {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  flex: none;
+  min-width: 0;
+}
+.guide-finder small {
+  color: var(--muted);
+  line-height: 1.45;
+}
+.guide-finder button.guide-hit {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 4px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+  height: auto;
+  padding: 8px;
+}
+.guide-finder .guide-hit:hover {
+  background: var(--tint);
+}
+.guide-hit small {
+  font-weight: 400;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.libraryGrid > .guideShelf,
+.book > .guideShelf {
+  position: relative;
+  overflow: visible;
+  padding: 0;
+  min-height: 0;
+  grid-row: 1/-1;
+}
+.guideShelf > .shelf {
+  height: 100%;
+  overflow: auto;
+  overflow-x: hidden;
+  background: #f6f8fa;
+  scrollbar-width: thin;
+  padding: 12px 10px;
+}
+.guideShelf > [role='separator'] {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: -4px;
+  width: 9px;
+  cursor: col-resize;
+  touch-action: none;
+  z-index: 4;
+  display: grid;
+  place-items: center;
+}
+.guideShelf > [role='separator']::before {
+  content: '';
+  width: 3px;
+  height: 40px;
+  border-radius: 4px;
+  background: #b6c4ca;
+}
+.guideShelf > [role='separator']:is(:hover, :active, :focus-visible)::before {
+  background: var(--teal);
+  height: 100%;
+}
+.guideShelf .guide-finder {
+  gap: 6px;
+  margin-top: 3px;
+}
+.guideShelf .guide-finder input {
+  min-width: 0;
+  width: 100%;
+  background: white;
+}
+.guideShelf .guide-finder small {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  min-width: 0;
+  text-align: left;
+}
+.guideShelf .guide-finder .guide-hit {
+  width: 100%;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 10px 11px;
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  gap: 3px;
+}
+.guideShelf .guide-hit :is(span, small) {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.guideShelf .guide-hit .location {
+  color: #55717a;
+  font-size: 11px;
+  font-weight: 550;
+  -webkit-line-clamp: 2;
+}
+.guideShelf .guide-hit span {
+  font-weight: 620;
+  line-height: 1.35;
+}
+.guideShelf .guide-finder .guide-hit:is(:hover, .chosen) {
+  background: #e8f5f2;
+  border-color: #a2d4ca;
+}
+.guideShelf .guide-finder .guide-hit.chosen {
+  box-shadow: inset 3px 0 var(--teal);
+}
+.guideShelf [role='status'] {
+  padding: 4px 3px;
+}

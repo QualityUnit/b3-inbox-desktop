@@ -1,0 +1,20 @@
+# Mobile remote assistance feasibility
+
+The iOS and Android companion currently supports ticket review. Remote assistance is a proposed separate mode. The [desktop trial](team-chat.md) has a Mac input adapter and uses a team identity that the mobile companion does not currently have.
+
+## Start with the phone as viewer
+
+Use a native WebRTC module and a dedicated development build. Keep the existing QR contract limited to the approved tickets. Enroll the phone as a distinct device under the organization policy, or define a separate short-lived assistance invitation with its own keys and scope. Bind the peer identities, the call and the negotiated media fingerprints to authenticated signaling. Never exchange help desk credentials or turn an existing ticket session into a control grant. Use a single peer, no recording and no retained media. Relay WebRTC only when approved. Keep media and input out of message storage.
+
+Display the desktop at its original aspect ratio. Pinch to zoom and use two fingers to pan locally. Offer a separate control mode with a visible owner, permissions and expiry. Send normalized positions inside the actual image, ignoring letterbox taps. Clear pressed buttons on rotation, cancellation, device lock, app switching or network loss. Pause input until a fresh frame arrives and require a new grant after reconnect. Keep permission changes and the emergency stop on the sharing computer. Check [App Review Guideline 4.2.7](https://developer.apple.com/app-store/review/guidelines/#minimum-functionality) before distribution.
+
+## Sharing the phone
+
+- **iPhone and iPad**. On supported versions use the system picker in [ScreenCaptureKit](https://developer.apple.com/documentation/screencapturekit/capturing-screen-content-on-ios). Apple's sample targets iOS 27 and later. For older deployments evaluate [ReplayKit](https://developer.apple.com/documentation/replaykit) with its system broadcast picker and upload extension. Keep the ticket store and credentials inaccessible to the extension. Use remote annotations and let the owner perform every tap. No public API for third-party system-wide touch injection was identified. Apple's [FaceTime control](https://support.apple.com/en-lamr/guide/iphone/iph5d70f34a3/26/ios/26) is a separate Apple feature with regional limitations.
+- **Android**. Use [MediaProjection](https://developer.android.com/media/grow/media-projection) with fresh consent on each share, the required foreground service and a visible Stop action. Prefer sharing one app on supported devices. Release surfaces when projection stops and handle rotation and capture-size changes. Never try to capture protected windows. Use annotations first. Android exposes [gesture dispatch](https://developer.android.com/reference/android/accessibilityservice/AccessibilityService) through AccessibilityService. This is a separate high-privilege capability that can remain enabled after a call. Exclude it from the standard build pending security review, explicit disclosure, consent and [Google Play policy review](https://support.google.com/googleplay/android-developer/answer/10964491?hl=en).
+
+End draft review, clear drafts from memory and keep screen capture protection on sensitive surfaces before starting a separate sharing session. Disable pairing, biometrics for ticket actions, account changes and customer sends during assistance. Never collect background frames after consent expires. No unattended access.
+
+## Release tests
+
+Use physical devices with synthetic screens. Check cancellation, status indicators, peer substitution, expired or reused grants, input after revoke, credentials on screen, interruptions, rotation, thermal load and transition between Wi-Fi and cellular. Measure first frame, input-to-display latency, bitrate, battery drain and frame stalls on direct and relayed routes at 300 kbps, 1 Mbps and 5 Mbps with packet loss. Keep voice prioritized and reduce frame rate before dropping text resolution. Recheck platform requirements with the shipping SDKs.

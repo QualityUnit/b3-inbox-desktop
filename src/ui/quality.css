@@ -1,0 +1,25 @@
+.draft-quality {
+  overflow-wrap: anywhere;
+}
+.draft-quality [data-level],
+.draft-quality .quality-alert {
+  color: #85520a;
+}
+.draft-quality [data-level='Strong'] {
+  color: var(--teal);
+}
+.quality-passage {
+  border-top: 1px solid var(--line);
+  padding: 9px 0;
+  white-space: pre-wrap;
+}
+.quality-passage blockquote {
+  border-left: 2px solid var(--teal);
+  padding: 0 9px;
+  margin: 6px 0;
+}
+.draft-quality textarea {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  margin-bottom: 8px;
+}

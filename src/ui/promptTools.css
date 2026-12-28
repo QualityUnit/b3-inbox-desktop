@@ -1,0 +1,76 @@
+button.voiceButton,
+button.attachButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: auto;
+  height: 30px;
+  padding: 6px;
+  border: 0;
+  color: var(--muted);
+  background: transparent;
+}
+button.voiceButton:hover,
+button.attachButton:hover,
+button.attachButton.attached {
+  background: var(--tint);
+  color: var(--teal);
+}
+.promptAttachment {
+  display: inline-flex;
+  flex: none;
+  min-width: 0;
+}
+.attachButton .truncate {
+  max-width: 90px;
+  font-size: 11px;
+}
+.askBox > button.voiceButton,
+.askBox > .promptAttachment {
+  position: absolute;
+  bottom: 12px;
+  right: 43px;
+}
+.askBox > .promptAttachment {
+  right: 74px;
+}
+.askBox .promptAttachment button {
+  position: static;
+}
+.askBox textarea {
+  padding: 10px 10px 42px;
+}
+.askBox .attachButton .truncate,
+.composer .attachButton .truncate {
+  max-width: 52px;
+}
+.attachPreview {
+  height: min(600px, 80vh);
+  width: min(650px, 86vw);
+}
+.attachPreview pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+}
+.attachPreview header h2 {
+  max-width: 85%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.promptExtras {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.composer:has(.promptAttachment) {
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.composer textarea {
+  min-width: 80px;
+}
+.voiceHint {
+  pointer-events: none;
+}

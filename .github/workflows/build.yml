@@ -1,0 +1,60 @@
+name: Desktop preview packages
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Build selection
+        type: choice
+        options: [desktop, linux-windows]
+        default: desktop
+permissions:
+  contents: read
+env:
+  EXPO_NO_TELEMETRY: '1'
+  COCOAPODS_DISABLE_STATS: 'true'
+jobs:
+  desktop:
+    if: inputs.target != 'mobile'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(inputs.target == 'linux-windows' && '["ubuntu-24.04","windows-2025"]' || '["ubuntu-24.04","windows-2025","macos-15"]') }}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run check && npm test
+      - run: npm audit --audit-level=high
+      - run: npm run build
+      - if: runner.os == 'Linux'
+        name: Test Electron with an isolated Linux keyring
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gnome-keyring libsecret-1-0 xvfb
+          export XDG_CURRENT_DESKTOP=GNOME
+          xvfb-run -a dbus-run-session -- bash -ec '
+            export XDG_RUNTIME_DIR="$(mktemp -d)"
+            openssl rand -hex 32 | gnome-keyring-daemon --unlock --components=secrets
+            npm run smoke
+            npm run smoke:large
+            npm run smoke:erase
+          '
+      - if: runner.os != 'Linux'
+        run: npm run smoke && npm run smoke:large && npm run smoke:erase
+      - run: npm run package:desktop
+        env:
+          B3_GOOGLE_PUBLIC_ID: ${{ vars.B3_GOOGLE_PUBLIC_ID }}
+          B3_OUTLOOK_PUBLIC_ID: ${{ vars.B3_OUTLOOK_PUBLIC_ID }}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: desktop-${{ matrix.os }}
+          path: artifacts/*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7

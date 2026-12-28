@@ -1,0 +1,14 @@
+# Private GitHub guidance storage
+
+Use a dedicated **private** GitHub.com repository for immutable, encrypted company or department guidance. Drafts, send claims and ticket updates require another coordinator. This adapter does not store them.
+
+1. Initialize the repository with a default branch and a README. Restrict changes to its visibility, review branch protections and disable unnecessary workflows or webhooks. Use the exact repository URL, for example `https://github.com/acme/support-guidance`.
+2. Approve the repository in the signed company policy and enroll authorized devices for the intended scopes. Share the public signing key through a trusted channel.
+3. For GitHub App sign-in, install the app on the selected repository, enable the [device flow](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app) and configure the app client ID. Verify the app and device code in GitHub before authorizing. The desktop needs no app private key. The user token (`ghu_`) is limited by both the app installation and the signing user's access.
+4. Alternatively, supply a fine-grained personal access token (`github_pat_`) restricted to the repository or a short-lived GitHub App installation token (`ghs_`). Keep credentials out of repository URLs, commits and logs. When access expires, open **Security & sync → Renew GitHub access** to sign in again or replace the token. This preserves existing drafts. The desktop does not automatically refresh expiring GitHub tokens.
+
+Grant repository Metadata read and Contents read for downloads. Publishing requires Contents read and write and permission to commit directly to the default branch. The connection check reads repository metadata and lists one branch. It makes no test commit. A successful check does not guarantee write access.
+
+The desktop encrypts and signs guidance before upload. This adapter checks repository identity and privacy on each call and uses the [GitHub Contents API](https://docs.github.com/en/rest/repos/contents) without redirects. Each new file under `.b3/knowledge/` uses opaque identifiers and contains a signed encrypted envelope and a timestamp. The adapter never supplies an existing blob SHA, so publishing cannot replace a file. Choose a new guidance name for corrections within an epoch. Republish active guidance when policy keys rotate.
+
+GitHub still sees commit identities, timestamps, device signing IDs, ciphertext sizes and access patterns. Repository administrators can delete or rewrite history. Immutability applies to this client, and clients verify the signature and context when decrypting. A private repository can later be made public. Keep sensitive data out of commit messages and limit administrator access. Revoke repository permissions and rotate company content keys when removing an employee. Old repository history and downloaded copies can remain available.
