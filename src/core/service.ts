@@ -1921,14 +1921,21 @@ export class Service {
           })
       check()
       if (!demo) this.deps.trust?.checkAI(s)
-      const revision = result.draft.group === 'draft.revise'
-      if (revision && !result.draft.needsInput && result.draft.body !== t.draft?.body) {
+      const review = result.draft.group === 'draft.review'
+      const revision = review || result.draft.group === 'draft.revise'
+      if (
+        revision &&
+        t.draft &&
+        ['ready', 'review'].includes(t.status) &&
+        (review || !result.draft.needsInput) &&
+        result.draft.body.trim() !== t.draft.body.trim()
+      ) {
         this.check(id, version)
         if (t.team?.alternatives?.length)
           throw Error('Review conflicting versions before asking AI to revise.')
         if (this.sending || this.exchanging || this.syncing)
           throw Error('Wait for the current operation to finish.')
-        const draft = { ...result.draft, group: t.draft!.group }
+        const draft = { ...result.draft, needsInput: review, group: t.draft.group }
         if (!demo) this.recordDraftUsage(true, tokens)
         const team = await this.publish(t, draft.body, check)
         check()
@@ -1941,10 +1948,17 @@ export class Service {
           draft,
           evidence,
           searches: searched ? result.searches : t.searches,
-          status: !evidence.length || (!searched && t.status === 'review') ? 'review' : 'ready',
+          status:
+            review || !evidence.length || (!searched && t.status === 'review') ? 'review' : 'ready',
           chat: [
             ...chat,
-            { role: 'assistant', discussion: true, provider: s.provider, text: draft.reason },
+            {
+              role: 'assistant',
+              discussion: true,
+              draftChange: review ? 'review' : 'updated',
+              provider: s.provider,
+              text: draft.reason,
+            },
           ],
         })
         return this.rememberRevision(t, saved)
@@ -1959,7 +1973,16 @@ export class Service {
       const answer = revision ? result.draft.reason : result.draft.body
       this.save({
         ...t,
-        chat: [...chat, { role: 'assistant', discussion: true, provider: s.provider, text: answer }],
+        chat: [
+          ...chat,
+          {
+            role: 'assistant',
+            discussion: true,
+            draftChange: t.draft ? 'unchanged' : undefined,
+            provider: s.provider,
+            text: answer,
+          },
+        ],
       })
     } finally {
       this.discussing.delete(id)

@@ -3,7 +3,7 @@ const { mkdtempSync, rmSync, readdirSync, existsSync } = require('node:fs')
 const { tmpdir } = require('node:os')
 const { join } = require('node:path')
 const assert = require('node:assert/strict')
-const root = mkdtempSync(join(tmpdir(), 'erase-b3-'))
+const root = mkdtempSync(join(process.env.INBOX_TEST_PARENT || tmpdir(), 'erase-b3-'))
 app.setPath('userData', root)
 for (const name of Object.keys(process.env))
   if (name.startsWith('B3_') || name.startsWith('LIVEAGENT_')) delete process.env[name]
@@ -20,7 +20,7 @@ dialog.showMessageBoxSync = (_, opts) => {
   if (opts.defaultId !== 0 || opts.cancelId !== 0) return fail()
   return calls === 1 ? 0 : 1
 }
-app.on('quit', () => rmSync(root, { recursive: true, force: true }))
+if (!process.env.INBOX_TEST_PARENT) app.on('quit', () => rmSync(root, { recursive: true, force: true }))
 setTimeout(fail, 15000)
 app.on('browser-window-created', (_, win) =>
   win.webContents.once('did-finish-load', async () => {

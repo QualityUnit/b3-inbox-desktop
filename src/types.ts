@@ -15,6 +15,7 @@ export const modes = [
 export type InboxMode = (typeof modes)[number]
 export interface Message {
   discussion?: boolean
+  draftChange?: 'updated' | 'review' | 'unchanged'
   provider?: Settings['provider']
   role: 'customer' | 'agent' | 'note' | 'user' | 'assistant'
   text: string

@@ -2,10 +2,10 @@ const { app, ipcMain } = require('electron')
 const { mkdtempSync, rmSync } = require('node:fs')
 const { join } = require('node:path')
 const { tmpdir } = require('node:os')
-const root = mkdtempSync(join(tmpdir(), 'b3-large-'))
+const root = mkdtempSync(join(process.env.INBOX_TEST_PARENT || tmpdir(), 'b3-large-'))
 app.setPath('userData', root)
 for (const key of Object.keys(process.env)) if (/^(B3_|LIVEAGENT_)/.test(key)) delete process.env[key]
-app.on('quit', () => rmSync(root, { recursive: true, force: true }))
+if (!process.env.INBOX_TEST_PARENT) app.on('quit', () => rmSync(root, { recursive: true, force: true }))
 let phase = 'opening window'
 setTimeout(() => {
   console.error('Large inbox timed out while ' + phase)

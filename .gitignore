@@ -19,3 +19,21 @@ mesh.json
 *.token
 
 /artifacts/
+
+# Signing material never belongs in a source checkout.
+*.[pP]12
+*.[pP]fx
+*.cer
+*.crt
+*.der
+*.csr
+*.key
+*.p8
+*.jks
+*.keystore
+*.mobileprovision
+*.provisionprofile
+*.certSigningRequest
+*.keychain*
+key.properties
+*.asc

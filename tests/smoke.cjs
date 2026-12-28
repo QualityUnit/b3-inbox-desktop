@@ -2,7 +2,7 @@ const { app, ipcMain } = require('electron')
 const { mkdtempSync, rmSync } = require('node:fs')
 const { tmpdir } = require('node:os')
 const { join } = require('node:path')
-const folder = mkdtempSync(join(tmpdir(), 'inbox-smoke-'))
+const folder = mkdtempSync(join(process.env.INBOX_TEST_PARENT || tmpdir(), 'inbox-smoke-'))
 app.setPath('userData', folder)
 process.env.GMAIL_CLIENT_ID='fixture.apps.googleusercontent.com'
 delete process.env.GMAIL_CLIENT_SECRET
@@ -16,7 +16,7 @@ execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-days','1',
 const port=execFileSync(process.execPath,['-e', "const s=require('node:net').createServer();s.listen(0,'127.0.0.1',()=>{console.log(s.address().port);s.close()})"],{env:{...process.env,ELECTRON_RUN_AS_NODE:'1'}}).toString().trim()
 process.env.B3_MOBILE_CONFIG=join(folder,'mobile.json')
 writeFileSync(process.env.B3_MOBILE_CONFIG,JSON.stringify({origin:'https://127.0.0.1:'+port,address:'127.0.0.1',cert,key}))
-app.on('quit', () => rmSync(folder, { recursive: true, force: true }))
+if (!process.env.INBOX_TEST_PARENT) app.on('quit', () => rmSync(folder, { recursive: true, force: true }))
 const fail = (e) => {
   console.error(e)
   app.exit(1)

@@ -1286,7 +1286,12 @@ function InboxView({
     }
     if (ticket.chat.length > next.count && conversationPane.current) {
       followChat.current = undefined
-      conversationPane.current.scrollTop = conversationPane.current.scrollHeight
+      const change = ticket.chat.at(-1)?.draftChange
+      const pane = conversationPane.current
+      const target = pane.querySelector<HTMLElement>('.suggestedReply')
+      if (target && (change === 'updated' || change === 'review'))
+        pane.scrollTop += target.getBoundingClientRect().top - pane.getBoundingClientRect().top - 12
+      else pane.scrollTop = pane.scrollHeight
     }
   }, [ticket?.id, ticket?.chat.length])
   function jumpToEnd() {
@@ -2213,6 +2218,12 @@ function InboxView({
                               : m.provider
                                 ? agentName[m.provider]
                                 : 'Assistant'}
+                            {m.draftChange &&
+                              (m.draftChange === 'unchanged'
+                                ? ' · Draft unchanged'
+                                : m.draftChange === 'review'
+                                  ? ' · Draft updated for review'
+                                  : ' · Draft updated')}
                           </b>
                           {m.text}
                         </p>

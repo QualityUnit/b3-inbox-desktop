@@ -117,6 +117,14 @@ for (const provider of ['codex', 'claude', 'kiro', 'opencode', 'gemini'] as cons
               body: 'Receipt, please.',
               reason: 'Shortened the draft.',
             }
+          if (prompt === 'Prepare a new answer as I suggested.')
+            return {
+              ...answer,
+              group: 'draft.review',
+              needsInput: true,
+              reason: 'Deadline omitted until confirmed.',
+              body: 'Please send your receipt so we can confirm the deadline.',
+            }
           if (prompt === 'Add the deadline.')
             return {
               ...answer,
@@ -235,6 +243,14 @@ for (const provider of ['codex', 'claude', 'kiro', 'opencode', 'gemini'] as cons
       const clarified = (await service.snapshot()).items[0]
       assert.deepEqual(clarified.draft, current.draft)
       assert.equal(clarified.chat.at(-1)?.text, 'Which date?')
+      assert.equal(clarified.chat.at(-1)?.draftChange, 'unchanged')
+      await service.discuss(current.id, clarified.version, 'Prepare a new answer as I suggested.')
+      const proposed = (await service.snapshot()).items[0]
+      assert.equal(proposed.draft?.body, 'Please send your receipt so we can confirm the deadline.')
+      assert.equal(proposed.draft.needsInput, true)
+      assert.equal(proposed.status, 'review')
+      assert.equal(proposed.chat.at(-1)?.draftChange, 'review')
+      assert.equal(proposed.chat.at(-1)?.text, 'Deadline omitted until confirmed.')
       assert.equal((await service.snapshot()).autoDraftsToday, 2)
     },
   )
