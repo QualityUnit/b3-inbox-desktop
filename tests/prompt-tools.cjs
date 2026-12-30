@@ -3,7 +3,7 @@ const { mkdtempSync, writeFileSync, mkdirSync, rmSync } = require('node:fs')
 const { join } = require('node:path')
 const { tmpdir } = require('node:os')
 const { DatabaseSync } = require('node:sqlite')
-const root = mkdtempSync(join(tmpdir(), 'b3-knowledge-'))
+const root = mkdtempSync(join(process.env.INBOX_TEST_PARENT || tmpdir(), 'b3-knowledge-'))
 for (const key of Object.keys(process.env))
   if (key.startsWith('B3_') || key.startsWith('LIVEAGENT_')) delete process.env[key]
 app.setPath('userData', root)
@@ -21,7 +21,7 @@ insert into outgoing select ticket,created,1,0 from api_found;
 insert into replies select ticket,'billing','123456','agent','2020-03-17T01:00:00Z' from api_found;`)
 db.close()
 process.argv.push('--import-archive', 'https://fixture.example', folder)
-app.on('quit', () => rmSync(root, { recursive: true, force: true }))
+if (!process.env.INBOX_TEST_PARENT) app.on('quit', () => rmSync(root, { recursive: true, force: true }))
 setTimeout(() => app.exit(1), 25000)
 app.on('browser-window-created', (_, win) =>
   win.webContents.once('did-finish-load', async () => {

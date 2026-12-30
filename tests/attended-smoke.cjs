@@ -2,9 +2,9 @@ const { app, BrowserWindow } = require('electron')
 const { buildSync } = require('esbuild')
 const { mkdtempSync, rmSync } = require('node:fs')
 const { join } = require('node:path')
-const dir = mkdtempSync(join(require('node:os').tmpdir(), 'b3-control-'))
+const dir = mkdtempSync(join(process.env.INBOX_TEST_PARENT || require('node:os').tmpdir(), 'b3-control-'))
 app.setPath('userData', dir)
-app.on('quit', () => rmSync(dir, { recursive: true, force: true }))
+if (!process.env.INBOX_TEST_PARENT) app.on('quit', () => rmSync(dir, { recursive: true, force: true }))
 const bundle = buildSync({
   stdin: {
     contents: "export * from './src/ui/assistance'; export * from './src/ui/videoCodec'",

@@ -3,7 +3,7 @@ const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = require('node:fs')
 const { join } = require('node:path')
 const { tmpdir } = require('node:os')
 const { DatabaseSync } = require('node:sqlite')
-const root = mkdtempSync(join(tmpdir(), 'b3-test-history-'))
+const root = mkdtempSync(join(process.env.INBOX_TEST_PARENT || tmpdir(), 'b3-test-history-'))
 for (const key of Object.keys(process.env)) if (/^(B3_|LIVEAGENT_)/.test(key)) delete process.env[key]
 app.setPath('userData', root)
 app.commandLine.appendSwitch('host-resolver-rules', 'MAP * ~NOTFOUND')
@@ -23,7 +23,7 @@ db.exec(
 )
 db.close()
 process.argv.push('--import-archive', 'https://fixture.example', folder)
-app.on('quit', () => rmSync(root, { recursive: true, force: true }))
+if (!process.env.INBOX_TEST_PARENT) app.on('quit', () => rmSync(root, { recursive: true, force: true }))
 setTimeout(() => app.exit(1), 25000)
 app.on('browser-window-created', (_, win) =>
   win.webContents.once('did-finish-load', async () => {

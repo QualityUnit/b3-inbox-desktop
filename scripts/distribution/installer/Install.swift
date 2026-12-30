@@ -41,7 +41,7 @@ struct Installation {
         guard url.deletingLastPathComponent().standardizedFileURL.path == directories.first?.standardizedFileURL.path,
               let info = NSDictionary(contentsOf: url.appendingPathComponent("Contents/Info.plist")),
               let version = info["CFBundleShortVersionString"] as? String else { return false }
-        return ["0.1.0", "0.1.1", "0.1.2", "0.1.3", "0.1.4", "0.1.5", "0.1.6"].contains(version)
+        return ["0.1.0", "0.1.1", "0.1.2", "0.1.3", "0.1.4", "0.1.5", "0.1.6", "0.1.7"].contains(version)
     }
 
     func install(update: URL? = nil, _ progress: (String) -> Void) throws -> (url: URL, existing: Bool) {
