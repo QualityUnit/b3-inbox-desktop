@@ -135,3 +135,14 @@ test('the first, middle and last records are reachable in million-row queues', a
     }
   }
 })
+
+test('moving an account to an organization starts a fresh feed even when account IDs stay unchanged', () => {
+  const feed = new SnapshotFeed()
+  const local = { projectId: 'one', accountId: 'two', workspaceId: '', items: [] } as unknown as Snapshot
+  const baseline = mergeFeed(undefined, feed.poll('', local)!)
+  const moved = feed.poll(baseline.stamp, { ...local, workspaceId: 'alpha' })!
+  assert('snapshot' in moved)
+  const patch = feed.poll(moved.stamp, { ...local, workspaceId: 'alpha', notice: 'connected' })!
+  assert('changes' in patch)
+  assert.throws(() => mergeFeed({ ...baseline, stamp: moved.stamp }, patch), /Workspace changed/)
+})

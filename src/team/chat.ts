@@ -1,3 +1,6 @@
+import { paidEvent } from './paidEvent'
+import { OrganizationChannel, OrganizationChat } from './organizationChat'
+import { controlHost } from '../core/controlHost'
 import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import { decodeProtectedHeader } from 'jose'
@@ -31,6 +34,17 @@ const send = z.strictObject({
     })
     .optional(),
   target: member.optional(),
+  meeting: z
+    .strictObject({
+      at: z.number().int().positive(),
+      guests: z
+        .array(member)
+        .min(1)
+        .max(5)
+        .refine((ids) => new Set(ids).size === ids.length),
+      video: z.boolean(),
+    })
+    .optional(),
   signal: z.string().min(1).max(60000).optional(),
 })
 const settings = z.strictObject({
@@ -53,12 +67,14 @@ const packet = send
   .extend({ id, from: member, at: z.number().int().positive(), expires: z.number().int().positive() })
 type Packet = z.infer<typeof packet>
 type Wire = z.infer<typeof publication>
-const context = (ch: Channel, m: Pick<Wire, 'id' | 'kind'>) => ({
+const context = (ch: Channel | OrganizationChannel, m: Pick<Wire, 'id' | 'kind'>) => ({
   department: ch.scope,
   id: 'chat/' + m.id,
   revision: m.kind,
 })
-const validate = (ch: Channel, m: Packet, kind: Wire['kind']) => {
+const managedChannels = (ch: Channel | OrganizationChannel) =>
+  ch.policy.chatChannels ?? (ch.login || ch.url === 'https://sync.b3inbox.com' ? [] : undefined)
+const validate = (ch: Channel | OrganizationChannel, m: Packet, kind: Wire['kind']) => {
   const members = new Set(m.members)
   if (
     m.expires <= Date.now() ||
@@ -81,11 +97,57 @@ const validate = (ch: Channel, m: Packet, kind: Wire['kind']) => {
       : m.signal || m.target
   )
     throw Error('Invalid call recipients.')
+  if (
+    m.meeting &&
+    (kind !== 'message' ||
+      m.meeting.at <= m.at ||
+      m.meeting.at >= m.expires ||
+      m.meeting.guests.some(
+        (id) =>
+          id === m.from ||
+          (members.size && !members.has(id)) ||
+          !ch.policy.members.some((p) => p.device.id === id && p.departments.includes(ch.scope)),
+      ))
+  )
+    throw Error('Invalid meeting time or participants.')
+  const managed = managedChannels(ch)
+  if (managed && kind !== 'presence') {
+    const channel = managed.find((r) => r.scope === ch.scope && r.room === m.room)
+    const audience: string[] = m.signal
+      ? z.array(member).max(64).parse(JSON.parse(m.signal).audience)
+      : m.members
+    const expected =
+      m.room === 'direct'
+        ? m.members
+        : m.room === 'general' || m.room.startsWith('ticket-')
+          ? []
+          : channel?.members
+    if (
+      !expected ||
+      (m.room === 'direct' && expected.length !== 2) ||
+      JSON.stringify([...expected].sort()) !== JSON.stringify([...audience].sort()) ||
+      (m.signal && expected.length && m.members.some((id) => !expected.includes(id)))
+    )
+      throw Error('Channel access denied.')
+  }
   if ((kind === 'attachment') !== !!m.attachment || (kind === 'message' && !m.text.trim()))
     throw Error('Invalid message.')
 }
-export async function encodeChat(ch: Channel, m: Packet, kind: Wire['kind']): Promise<Wire> {
+export async function encodeChat(
+  ch: Channel | OrganizationChannel,
+  m: Packet,
+  kind: Wire['kind'],
+): Promise<Wire> {
   validate(ch, m, kind)
+  if (ch instanceof OrganizationChannel) {
+    if (m.from !== ch.trust.keys.device.id || m.ticket || m.room.startsWith('ticket-'))
+      throw Error('Invalid organization message.')
+    return publication.parse({
+      id: m.id,
+      kind,
+      cipher: await ch.encrypt(m.id, kind, m.members, JSON.stringify(m)),
+    })
+  }
   const policy = ch.policy,
     keys = ch.trust.keys
   if (m.from !== keys.device.id) throw Error('Wrong device.')
@@ -99,7 +161,22 @@ export async function encodeChat(ch: Channel, m: Packet, kind: Wire['kind']): Pr
     (await seal(policy, keys, context(ch, { id: m.id, kind }), JSON.stringify(body)))
   return publication.parse({ id: m.id, kind, cipher })
 }
-export async function decodeChat(ch: Channel, w: Wire) {
+export async function decodeChat(ch: Channel | OrganizationChannel, w: Wire) {
+  if (ch instanceof OrganizationChannel) {
+    const result = await ch.decrypt(w.id, w.kind, w.cipher)
+    if (!result) return
+    const m = packet.parse(JSON.parse(result.text))
+    if (
+      m.id !== w.id ||
+      m.from !== result.from ||
+      m.ticket ||
+      m.room.startsWith('ticket-') ||
+      (m.members.length && !m.members.includes(ch.trust.keys.device.id))
+    )
+      throw Error('Invalid organization message.')
+    validate(ch, m, w.kind)
+    return m
+  }
   const p = ch.policy,
     keys = ch.trust.keys,
     prefix = 'b3.' + p.epoch + '.'
@@ -160,7 +237,7 @@ export class TeamChat {
   cleanup() {
     this.db.prepare('delete from chatHistory where expires<=?').run(Date.now())
   }
-  private context(team: Team) {
+  private context(team: Team | OrganizationChat) {
     const ch = team.channel!
     const policy = ch.policy,
       me = ch.trust.keys.device.id
@@ -175,7 +252,7 @@ export class TeamChat {
       key: JSON.stringify([policy.company, policy.epoch, ch.scope, me, team.url, team.mode]),
     }
   }
-  controller(team: Team | undefined, id: string) {
+  controller(team: Team | OrganizationChat | undefined, id: string) {
     if (!team || !this.calls(team)) return
     const { policy, people, me } = this.context(team)
     const member = people.find((m) => m.device.id === id)
@@ -189,7 +266,7 @@ export class TeamChat {
       policy.epoch
     )
   }
-  calls(team?: Team) {
+  calls(team?: Team | OrganizationChat) {
     try {
       return (
         !!team?.channel &&
@@ -202,7 +279,7 @@ export class TeamChat {
       return false
     }
   }
-  run(team: Team | undefined, input: ChatInput, hooks: Hooks) {
+  run(team: Team | OrganizationChat | undefined, input: ChatInput, hooks: Hooks) {
     const task = this.pending.then(() => this.perform(team, chatInput.parse(input), hooks))
     this.pending = task.then(
       () => {},
@@ -210,7 +287,11 @@ export class TeamChat {
     )
     return task
   }
-  private async perform(team: Team | undefined, input: ChatInput, hooks: Hooks): Promise<ChatState> {
+  private async perform(
+    team: Team | OrganizationChat | undefined,
+    input: ChatInput,
+    hooks: Hooks,
+  ): Promise<ChatState> {
     if (!team?.channel || !['cloud', 'node', 'mesh', 'peer'].includes(team.mode ?? ''))
       return {
         ...off,
@@ -224,7 +305,8 @@ export class TeamChat {
       }
     const { ch, policy, me, people, key } = this.context(team)
     const check = () => {
-      if (!hooks.current() || ch.policy !== policy) throw Error('Team changed. Reopen chat.')
+      if (!hooks.current() || ch.policy !== policy || team.channel !== ch)
+        throw Error('Team changed. Reopen chat.')
     }
     check()
     const remember = async (w: Wire, save: boolean) => {
@@ -257,7 +339,11 @@ export class TeamChat {
         this.cursor = Number(
           this.db.prepare('select cursor from chatPosition where scope=?').get(key)?.cursor ?? 0,
         )
-      this.config = row ? settings.omit({ op: true }).parse(JSON.parse(String(row.data))) : off
+      this.config = row
+        ? settings.omit({ op: true }).parse(JSON.parse(String(row.data)))
+        : team instanceof OrganizationChat
+          ? { ...off, enabled: true }
+          : off
       if (this.config.enabled)
         for (const r of this.db
           .prepare(
@@ -306,8 +392,13 @@ export class TeamChat {
     for (const m of this.history.values()) if (m.expires <= Date.now()) this.history.delete(m.id)
     const state: ChatState = {
       ...this.config,
+      groupCalls: team instanceof OrganizationChat && team.groupCalls && policy.allowCalls !== false,
+      organization: team instanceof OrganizationChat,
+      channels: managedChannels(ch)
+        ?.filter((r) => r.scope === ch.scope && r.members.includes(me))
+        .map((r) => ({ room: r.room, members: [...r.members].sort() })),
       blockedExport: !policy.allowExport,
-      canHostControl: process.platform === 'darwin' && policy.allowRemoteControl === true,
+      canHostControl: controlHost() && policy.allowRemoteControl === true,
       blockedCalls: policy.allowCalls === false,
       blockedRelay: policy.allowRelay === false,
       maxRetention: policy.chatRetentionDays ?? 90,
@@ -315,13 +406,16 @@ export class TeamChat {
       me,
       department: team.department,
       messages: [],
-      peers: [],
+      peers: people.map(({ device }) => ({ id: device.id, name: device.name, online: false })),
       iceServers: [],
     }
     if (!this.config.enabled)
       return { ...state, retention: Math.min(state.retention, policy.chatRetentionDays ?? 90) }
     const publish = async (data: Omit<ChatMessage, 'from' | 'id' | 'at'>, kind: Wire['kind']) => {
       const ttl = kind === 'signal' || kind === 'presence' ? 90 : this.config.retention * 86400
+      const group = paidEvent(data)
+      if (group && (!this.config.calls || !state.groupCalls))
+        throw Error('Group calls and scheduling require a paid organization.')
       const at = Date.now(),
         w = await encodeChat(
           ch,
@@ -329,7 +423,9 @@ export class TeamChat {
           kind,
         )
       check()
-      z.object({ cursor: z.number() }).parse(await team.chat({ op: 'publish', ...w, ttl }))
+      z.object({ cursor: z.number() }).parse(
+        await team.chat({ op: 'publish', ...w, ttl, ...(group ? { group: true } : {}) }),
+      )
       await remember(w, true)
     }
     if (input.op === 'send') {
@@ -372,19 +468,45 @@ export class TeamChat {
       state.result = await hooks.assist(input.op, JSON.stringify(messages.map((m) => m!.text)))
     } else if (input.op === 'poll' || input.op === 'settings')
       try {
-        if (Date.now() - this.heartbeat > 30000) {
+        if (!(team instanceof OrganizationChat) && Date.now() - this.heartbeat > 30000) {
           await publish({ room: 'general', members: [], text: '' }, 'presence')
           this.heartbeat = Date.now()
         }
         check()
-        const result = page.parse(await team.chat({ op: 'poll', after: this.cursor }))
-        for (const w of result.items) await remember(w, true).catch(() => {})
-        check()
-        this.cursor = result.cursor
-        if (team.mode === 'cloud' && result.items.length)
-          this.db.prepare('insert or replace into chatPosition values(?,?)').run(key, this.cursor)
+        for (let batch = 0; batch < 5; batch++) {
+          const result = page.parse(await team.chat({ op: 'poll', after: this.cursor }))
+          check()
+          if (result.more && result.cursor <= this.cursor) throw Error('Invalid chat cursor.')
+          if (
+            team instanceof OrganizationChat &&
+            result.items.some((item) => {
+              try {
+                const kid = decodeProtectedHeader(item.cipher.slice(5)).kid
+                return !people.some((p) => p.device.id === kid)
+              } catch {
+                return false
+              }
+            })
+          ) {
+            // A newly connected sender may have published before our next directory refresh.
+            // Leave the cursor untouched if the authorized recipient list changed.
+            await team.refresh(true)
+            if (team.channel !== ch) throw Error('Chat membership changed.')
+          }
+          for (const w of result.items) await remember(w, true).catch(() => {})
+          check()
+          this.cursor = result.cursor
+          if (team.mode === 'cloud' && result.items.length)
+            this.db.prepare('insert or replace into chatPosition values(?,?)').run(key, this.cursor)
+          if (!result.more) break
+        }
       } catch {
-        state.error = 'Unable to sync. Verify chat is enabled on your team server.'
+        if (team instanceof OrganizationChat && team.channel !== ch)
+          throw Error('Refreshing conversations…')
+        state.error =
+          team instanceof OrganizationChat
+            ? 'Reconnecting to your team…'
+            : 'Unable to sync. Verify chat is enabled on your team server.'
       }
     check()
     if (this.config.calls && input.op === 'ice')

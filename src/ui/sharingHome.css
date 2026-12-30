@@ -1,0 +1,165 @@
+.sharingHome {
+  padding: 20px 24px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.sharingHome > * {
+  flex: none;
+}
+.shareIdentity,
+.shareSummary > div,
+.sharingHome .shareChoice {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  text-align: left;
+  white-space: normal;
+  line-height: 1.45;
+}
+.shareIdentity > svg {
+  width: 44px;
+  height: 44px;
+  padding: 10px;
+  background: #e4f4ef;
+  border-radius: 13px;
+  color: var(--teal);
+}
+.shareIdentity strong {
+  display: block;
+  font-size: 18px;
+  letter-spacing: -0.03em;
+}
+.shareIdentity span,
+.sharingHome small,
+.shareSummary span {
+  display: block;
+  font-size: 13px;
+  color: #536871;
+  font-weight: 400;
+}
+.shareSummary {
+  padding: 0 16px;
+  border: 1px solid #dce5e4;
+  border-radius: 14px;
+}
+.shareSummary > div {
+  padding: 14px 0;
+}
+.shareSummary > div + div {
+  border-top: 1px solid #e1e9e7;
+}
+.sharingHome .shareChoice {
+  border-radius: 12px;
+  padding: 13px 15px;
+  width: 100%;
+  height: auto;
+  font-weight: 600;
+  justify-content: flex-start;
+}
+.sharingHome .shareChoice span {
+  flex: 1;
+  min-width: 0;
+}
+.sharingHome .shareChoice.preferred {
+  background: #e5f6ef;
+  color: #075d51;
+  border-color: #acdacf;
+}
+.sharingHome .shareChoice.secondary {
+  background: transparent;
+  box-shadow: none;
+  border-color: transparent;
+  color: #48616b;
+}
+.sharingHome .shareChoice:hover {
+  background: #eef6f5;
+  border-color: #8ec4bc;
+}
+.sharingHome .shareChoice svg,
+.shareSummary svg,
+.shareChoice img {
+  width: 20px;
+  height: 20px;
+  color: var(--teal);
+  flex: none;
+}
+.sharingHome summary {
+  color: var(--teal);
+  cursor: pointer;
+  font-weight: 600;
+}
+.sharingHome details {
+  padding: 8px 14px;
+}
+.learningRange .line {
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+.learningRange button[aria-pressed='true'] {
+  color: #056354;
+  background: #def4ed;
+  border-color: #95ccbf;
+}
+.learningRange input[type='number'] {
+  width: 90px;
+  flex: none;
+}
+.projectSharing .shareIdentity {
+  padding-bottom: 14px;
+  border-bottom: 1px solid #dce5e4;
+}
+.projectSharing .projectChoices {
+  overflow: auto;
+  max-height: min(36vh, 320px);
+  border: 1px solid #dce5e4;
+  border-radius: 12px;
+}
+.projectChoices button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  text-align: left;
+  width: 100%;
+  border: 0;
+  border-bottom: 1px solid #edf1f0;
+  border-radius: 0;
+  padding: 12px 14px;
+  white-space: normal;
+  height: auto;
+}
+.projectSharing .shareChoice[aria-pressed='true'],
+.projectChoices button:hover {
+  background: #e8f7f3;
+  color: var(--teal);
+  border-color: #85c9bb;
+}
+.projectSharing .sharePrivacy,
+.projectSharing .projectFind {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #536871;
+  font-size: 13px;
+}
+.projectFind input {
+  flex: 1;
+  min-width: 0;
+}
+.projectSharing summary {
+  font-size: 13px;
+  cursor: pointer;
+  color: var(--teal);
+}
+.projectSharing p {
+  margin: 0;
+  line-height: 1.5;
+}
+.projectSharing .shareSync {
+  display: grid;
+  gap: 6px;
+}

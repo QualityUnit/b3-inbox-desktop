@@ -141,3 +141,11 @@ test('creation bounds include the whole UTC day, preserve later replies and coun
   assert.equal(index.rebuild(root, '', []), 0)
   local.close()
 })
+
+test('rolling history follows the chosen month count and clamps calendar boundaries in UTC', () => {
+  const end = new Date('2024-03-31T12:23:34Z')
+  assert.equal(cutoff(end, 1), '2024-02-29T12:23:34Z')
+  assert.equal(cutoff(end, 3), '2023-12-31T12:23:34Z')
+  assert.equal(cutoff(end, 13), '2023-02-28T12:23:34Z')
+  for (const n of [0, -1, 0.1, 1201]) assert.throws(() => cutoff(end, n))
+})

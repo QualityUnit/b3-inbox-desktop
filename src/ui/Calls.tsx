@@ -1,3 +1,5 @@
+import { Schedule, type Meeting } from './Meeting'
+import { CalendarClock } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   Phone,
@@ -17,6 +19,9 @@ import './calls.css'
 
 type Props = CallOptions & {
   enabled: boolean
+  schedule: (meeting: Meeting) => Promise<void>
+  retention: number
+  upcoming?: Meeting
   subscribe: (cb: (from: string, payload: string) => void) => () => void
   onActiveChange?: (active: boolean) => void
 }
@@ -27,10 +32,25 @@ export function Calls(props: Props) {
 }
 function RoomCalls(props: Props) {
   const { peers, subscribe, onActiveChange } = props
+  const [portal, setPortal] = useState(false)
+  useEffect(() => {
+    void window.desktopPortal
+      ?.available()
+      .then(setPortal)
+      .catch(() => {})
+  }, [])
   const opts = useRef(props)
   const session = useRef<CallSession | null>(null)
   const [view, setView] = useState<CallView>(idle)
   const [selecting, choose] = useState(false)
+  const [scheduling, schedule] = useState(false)
+  const limit = props.groupCalls ? maxParticipants - 1 : 1
+  useEffect(() => {
+    if (!props.groupCalls) {
+      schedule(false)
+      pick((ids) => ids.slice(0, 1))
+    }
+  }, [props.groupCalls])
   const [picked, pick] = useState<string[]>([])
   const [large, expand] = useState<string>()
   const assist = view.assistance
@@ -101,6 +121,28 @@ function RoomCalls(props: Props) {
   return (
     <section className={'calls ' + (active ? 'on' : 'off')} aria-label="Team calls">
       {view.error && <div role="alert">{view.error}</div>}
+      {!active && !selecting && !scheduling && props.groupCalls && props.upcoming && (
+        <div className="meetingNext">
+          <CalendarClock />
+          <strong>
+            {props.upcoming.video ? 'Video' : 'Voice'} ·{' '}
+            {new Date(props.upcoming.at).toLocaleString(undefined, {
+              dateStyle: 'medium',
+              timeStyle: 'short',
+            })}
+          </strong>
+          <span>{props.upcoming.guests.map(name).join(', ')}</span>
+          <button
+            type="button"
+            onClick={(e) => {
+              if (e.isTrusted && props.upcoming)
+                void session.current?.start(props.upcoming.guests, props.upcoming.video)
+            }}
+          >
+            Start now
+          </button>
+        </div>
+      )}
       {!active &&
         (peers.length > 1 && !selecting ? (
           <button type="button" onClick={() => choose(true)}>
@@ -111,19 +153,23 @@ function RoomCalls(props: Props) {
           <>
             {peers.length > 1 && (
               <>
-                <strong>Invite up to {maxParticipants - 1} teammates</strong>
+                <strong>{props.groupCalls ? 'Invite up to five teammates' : 'Choose a teammate'}</strong>
+                {!props.groupCalls && <small>Group calls are available on paid plans.</small>}
                 <div className="callRoster">
                   {peers.map((p) => (
                     <label key={p.id}>
                       <input
-                        type="checkbox"
+                        type={props.groupCalls ? 'checkbox' : 'radio'}
+                        name="callGuest"
                         checked={selected.includes(p.id)}
-                        disabled={selected.length >= maxParticipants - 1 && !selected.includes(p.id)}
+                        disabled={limit > 1 && selected.length >= limit && !selected.includes(p.id)}
                         onChange={(e) =>
                           pick(
-                            e.target.checked
-                              ? [...selected, p.id]
-                              : selected.filter((id) => id !== p.id),
+                            limit === 1
+                              ? [p.id]
+                              : e.target.checked
+                                ? [...selected, p.id]
+                                : selected.filter((id) => id !== p.id),
                           )
                         }
                       />
@@ -133,10 +179,37 @@ function RoomCalls(props: Props) {
                 </div>
               </>
             )}
-            {voice}
-            {video}
-            {selecting && (
-              <button type="button" onClick={() => choose(false)}>
+            {scheduling && props.groupCalls ? (
+              <Schedule
+                guests={selected}
+                retention={props.retention}
+                post={props.schedule}
+                cancel={() => {
+                  schedule(false)
+                  choose(false)
+                  pick([])
+                }}
+              />
+            ) : (
+              <>
+                {voice}
+                {video}
+                {props.groupCalls && (
+                  <button type="button" disabled={!selected.length} onClick={() => schedule(true)}>
+                    <CalendarClock />
+                    Schedule
+                  </button>
+                )}
+              </>
+            )}
+            {selecting && !scheduling && (
+              <button
+                type="button"
+                onClick={() => {
+                  choose(false)
+                  pick([])
+                }}
+              >
                 Cancel
               </button>
             )}
@@ -193,7 +266,16 @@ function RoomCalls(props: Props) {
               : phase === 'live'
                 ? 'Connected'
                 : 'Calling…'}{' '}
-            {source === 'screen' && <b> · Sharing your screen</b>}
+            {source === 'screen' && (
+              <b>
+                {' '}
+                · Sharing{' '}
+                {local?.getVideoTracks()[0]?.getSettings?.().displaySurface === 'window'
+                  ? 'a window'
+                  : 'your screen'}{' '}
+                with {remote.map((p) => name(p.id)).join(', ')}
+              </b>
+            )}
           </div>
           {local && (
             <>
@@ -243,6 +325,18 @@ function RoomCalls(props: Props) {
                 {source === 'screen' ? <ScreenShareOff /> : <ScreenShare />}
                 {source === 'screen' ? 'Stop sharing' : 'Share screen'}
               </button>
+              {portal && props.canHostControl && remote.length === 1 && source !== 'screen' && (
+                <button
+                  type="button"
+                  disabled={changing}
+                  data-portal-share
+                  onClick={(e) => {
+                    if (e.isTrusted) void session.current?.video('screen', true)
+                  }}
+                >
+                  Share with control option
+                </button>
+              )}
               {source === 'screen' && (
                 <button
                   aria-pressed={!!view.low}
@@ -252,12 +346,17 @@ function RoomCalls(props: Props) {
                 </button>
               )}
               {source === 'screen' && (
-                <div className="sharePermissions">
+                <div
+                  role="status"
+                  className={assist?.hosting ? 'sharePermissions controllingNow' : 'sharePermissions'}
+                >
                   <strong>
                     {assist?.hosting
                       ? name(remote[0].id) +
                         ' · ' +
-                        (assist.hosting === 'keyboard' ? 'Mouse + keyboard' : 'Mouse only')
+                        (assist.hosting === 'keyboard'
+                          ? 'Mouse + keyboard · 5 min max'
+                          : 'Mouse only · 5 min max')
                       : 'View only'}
                   </strong>
                   {props.canHostControl && assist?.ready && !assist.controlling && (
@@ -288,7 +387,9 @@ function RoomCalls(props: Props) {
                             Revoke control
                           </button>
                           <small>
-                            Switch to another app to begin. Return here or press ⌘⇧Esc to stop control.
+                            Switch to another app to begin. Return here or press{' '}
+                            {navigator.platform.startsWith('Mac') ? '⌘⇧Esc' : 'Ctrl+Shift+F11'} to stop
+                            control.
                           </small>
                         </>
                       )}

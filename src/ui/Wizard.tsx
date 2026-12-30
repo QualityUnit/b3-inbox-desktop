@@ -1,3 +1,5 @@
+import { TeamChat } from './TeamChat'
+import { DesktopLock, useOrganization } from './Organization'
 import { Mark } from './AgentBar'
 import { DeskIcon } from './ProjectPicker'
 import { departmentName } from '../core/departments'
@@ -6,6 +8,9 @@ import { DraftAhead } from './DraftAhead'
 import { Bub } from './Bub'
 import { useEffect, useRef, useState } from 'react'
 import {
+  Building2,
+  MailPlus,
+  Laptop,
   ArrowLeft,
   ArrowRight,
   BookOpen,
@@ -14,6 +19,7 @@ import {
   CircleAlert,
   CircleCheck,
   FolderOpen,
+  FolderInput,
   Headphones,
   LoaderCircle,
   Plus,
@@ -49,7 +55,7 @@ type Props = {
   close: (setup?: boolean) => void
   refresh: () => Promise<void>
 }
-type Step = 'projects' | 'workspace' | 'agent' | 'accounts'
+type Step = 'welcome' | 'projects' | 'workspace' | 'agent' | 'accounts'
 const steps = [
   { id: 'workspace', label: 'Project', icon: BookOpen },
   { id: 'agent', label: 'AI agent', icon: Terminal },
@@ -86,11 +92,16 @@ const hostOrigin = (value: string) => {
 }
 
 export function Wizard({ state, close, refresh, create }: Props) {
+  const organization = useOrganization()
   const hasProjects = state.projects.length > 0
+  const workspace = organization.organizations.find((o) => o.id === state.workspaceId)
+  const emptyWorkspace = !hasProjects && !!organization.selected
   const defaultProvider = providers.find((p) => detected(state, p)) ?? 'codex'
   const defaultPaths = (project?: Project) => agentPaths(state, project)
+  const [chat,openChat]=useState(false)
+  const [,call]=useState(false)
   const [sharing, setSharing] = useState(false)
-  const [step, setStep] = useState<Step>(hasProjects && !create ? 'projects' : 'workspace')
+  const [step, setStep] = useState<Step>(!hasProjects ? 'welcome' : create ? 'workspace' : 'projects')
   const [existing, setExisting] = useState<Project>()
   const [name, setName] = useState('')
   const [folder, setFolder] = useState('')
@@ -147,21 +158,23 @@ export function Wizard({ state, close, refresh, create }: Props) {
     run('save', async () => {
       await task()
       await refresh()
-      close(setup)
+      if (setup && workspace) {
+        close()
+        organization.open({})
+      } else close(setup)
     })
   const save = (project: NewProject) =>
     finish(() => window.inbox.saveProject(project), sharing && project.provider !== 'demo')
-  const demo = () => {
-    const sample = state.projects.find((p) => p.provider === 'demo' && p.accounts.length)
-    if (sample) return finish(() => window.inbox.switchAccount(sample.id, sample.accounts[0].id))
-    return save({
-      name: 'Demo workspace',
-      knowledgeDir: '',
-      provider: 'demo',
-      codexPath: 'codex',
-      accounts: [{ label: 'Sample inbox', mode: 'demo', host: '', key: '', department: '' }],
+  const connect = (intent: 'join' | 'create') =>
+    organization.open({
+      wizard: true,
+      intent,
+      continueWith: (org) => {
+        start()
+        setName(org.name.slice(0, 60))
+        setSharing(true)
+      },
     })
-  }
   const clean = ({ identifier, choosing, ...account }: SetupAccount): NewAccount => ({
     ...account,
     label:
@@ -233,7 +246,14 @@ export function Wizard({ state, close, refresh, create }: Props) {
       accounts: accounts.map(clean),
     })
   }
-  const back = step === 'accounts' ? 'agent' : step === 'agent' && !existing ? 'workspace' : 'projects'
+  const back =
+    step === 'accounts'
+      ? 'agent'
+      : step === 'agent' && !existing
+        ? 'workspace'
+        : hasProjects
+          ? 'projects'
+          : 'welcome'
   const stepIndex = steps.findIndex((s) => s.id === step)
 
   return (
@@ -246,17 +266,28 @@ export function Wizard({ state, close, refresh, create }: Props) {
         if (hasProjects && !busy) close()
       }}
     >
+      {chat && workspace && emptyWorkspace ? <TeamChat accountId={state.accountId} workspaceId={workspace.id} close={()=>openChat(false)} security={()=>organization.open({wizard:true})} onCall={call}/> : <>
       <div className="w-top">
         <div className="brand">
           <Bub
             pose={
-              ({ projects: 'folder', workspace: 'wave', agent: 'headset', accounts: 'plug' } as const)[
-                step
-              ]
+              (
+                {
+                  welcome: 'wave',
+                  projects: 'folder',
+                  workspace: 'wave',
+                  agent: 'headset',
+                  accounts: 'plug',
+                } as const
+              )[step]
             }
           />
           b3.inbox
+          <DesktopLock />
         </div>
+        {step !== 'welcome' && (
+          <span className="setupScope truncate">{workspace?.name ?? 'Personal'}</span>
+        )}
         {hasProjects && (
           <button
             className="icon"
@@ -270,7 +301,7 @@ export function Wizard({ state, close, refresh, create }: Props) {
       </div>
       <div className="w-stage">
         <div className="w-box">
-          {step !== 'projects' && !existing && (
+          {step !== 'welcome' && step !== 'projects' && !existing && (
             <div className="w-steps">
               {steps.map(({ id, label, icon: Icon }, i) => (
                 <div
@@ -285,6 +316,113 @@ export function Wizard({ state, close, refresh, create }: Props) {
             </div>
           )}
           <div className="w-body" ref={body}>
+            {step === 'welcome' && emptyWorkspace ? (
+              <div className="w-welcome">
+                <Bub pose="folder" />
+                <h1 id="setup-title" tabIndex={-1}>
+                  Your workspace
+                </h1>
+                <div className="w-spaces" role="group" aria-label="Choose workspace">
+                  {[
+                    ...organization.organizations,
+                    { id: '', name: 'Personal', role: 'On this device' },
+                  ].map((o) => {
+                    const current = o.id === (state.workspaceId ?? '')
+                    return (
+                      <button
+                        key={o.id}
+                        data-workspace={o.id || 'personal'}
+                        aria-pressed={current}
+                        disabled={!!busy || organization.busy}
+                        onClick={() => {
+                          if (!current) void organization.switchTo(o.id || null)
+                        }}
+                      >
+                        {o.id ? <Building2 /> : <Laptop />}
+                        <span className="truncate" title={o.name}>
+                          {o.name}
+                        </span>
+                        {current && <Check aria-label="Selected" />}
+                      </button>
+                    )
+                  })}
+                </div>
+                <p>No projects in {workspace?.name ?? 'Personal'} on this device.</p>
+                {workspace && <button data-team-chat onClick={()=>openChat(true)}><Users/><span><strong>Team chat</strong><small>Message your team in {workspace.name}.</small></span><ChevronRight/></button>}
+                {workspace && organization.canMove && (
+                  <button data-move-projects onClick={() => organization.move({ wizard: true })}>
+                    <FolderInput />
+                    <span>
+                      <strong>Move personal projects</strong>
+                      <small>Keep tickets and guides on this device.</small>
+                    </span>
+                    <ChevronRight />
+                  </button>
+                )}
+                <button data-add-project onClick={() => start()}>
+                  <Plus />
+                  <span>
+                    <strong>Add project</strong>
+                    <small>Connect a help desk or mailbox.</small>
+                  </span>
+                  <ChevronRight />
+                </button>
+                <div className="w-orgManage">
+                  <button className="link" onClick={() => organization.open({ wizard: true })}>
+                    Manage organizations
+                    {organization.invitations ? ' · ' + organization.invitations + ' invitations' : ''}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              step === 'welcome' && (
+                <div className="w-welcome">
+                  <Bub pose="wave" />
+                  <h1 id="setup-title" tabIndex={-1}>
+                    Welcome to b3.inbox
+                  </h1>
+                  <p>Connect your inbox. Let AI draft replies. You decide what to send.</p>
+                  <button data-join onClick={() => connect('join')}>
+                    <MailPlus />
+                    <span>
+                      <strong>
+                        {organization.selected
+                          ? 'Continue with ' + organization.selected.name
+                          : 'Join an organization'}
+                      </strong>
+                      <small>
+                        {organization.signedIn
+                          ? 'Choose your team or accept an invitation.'
+                          : 'Sign in with the Google account that received your invitation.'}
+                      </small>
+                    </span>
+                    <ChevronRight />
+                  </button>
+                  <button data-create onClick={() => connect('create')}>
+                    <Building2 />
+                    <span>
+                      <strong>Create an organization</strong>
+                      <small>Start a workspace for your team with Google Workspace.</small>
+                    </span>
+                    <ChevronRight />
+                  </button>
+                  <button
+                    data-personal
+                    onClick={() => {
+                      start()
+                      setSharing(false)
+                    }}
+                  >
+                    <Laptop />
+                    <span>
+                      <strong>Work on this computer</strong>
+                      <small>Personal project · No team sharing</small>
+                    </span>
+                    <ChevronRight />
+                  </button>
+                </div>
+              )
+            )}
             {step === 'projects' && (
               <>
                 <div className="w-row">
@@ -356,6 +494,16 @@ export function Wizard({ state, close, refresh, create }: Props) {
                   Create a project
                 </h1>
                 <p>Group related inboxes and guides in one place.</p>
+                {workspace && !name && (
+                  <button
+                    className="link"
+                    style={{ maxWidth: '100%' }}
+                    onClick={() => setName(workspace.name)}
+                  >
+                    <Users />
+                    <span className="truncate">Use {workspace.name} as project name</span>
+                  </button>
+                )}
                 <label>
                   Project name
                   <input
@@ -364,37 +512,41 @@ export function Wizard({ state, close, refresh, create }: Props) {
                     onChange={(e) => setName(e.target.value)}
                   />
                 </label>
-                <label htmlFor="knowledge-path">Project guides · Optional</label>
-                <div className="w-row">
-                  <input
-                    id="knowledge-path"
-                    placeholder="Automatic · ~/b3inbox/projects/"
-                    value={folder}
-                    onChange={(e) => setFolder(e.target.value)}
-                  />
-                  <button
-                    disabled={!!busy}
-                    onClick={() =>
-                      run('folder', async () => {
-                        const result = await window.inbox.chooseFolder()
-                        if (result) setFolder(result)
-                      })
-                    }
-                  >
-                    <FolderOpen />
-                    Browse
-                  </button>
-                </div>
-                <p className="w-hint">
-                  Leave blank to create a folder automatically. Each account gets separate guides unless
-                  you choose to share.
-                </p>
+                <details>
+                  <summary>Customize the guides folder</summary>
+                  <label htmlFor="knowledge-path">Project guides</label>
+                  <div className="w-row">
+                    <input
+                      id="knowledge-path"
+                      placeholder="Automatic · ~/b3inbox/projects/"
+                      value={folder}
+                      onChange={(e) => setFolder(e.target.value)}
+                    />
+                    <button
+                      disabled={!!busy}
+                      onClick={() =>
+                        run('folder', async () => {
+                          const result = await window.inbox.chooseFolder()
+                          if (result) setFolder(result)
+                        })
+                      }
+                    >
+                      <FolderOpen />
+                      Browse
+                    </button>
+                  </div>
+                  <p className="w-hint">
+                    Leave blank to create a folder automatically. Each account gets separate guides
+                    unless you choose to share.
+                  </p>
+                </details>
                 <div className="w-info">
                   <ShieldCheck />
                   <span>
-                    <strong>Personal · Free</strong>
-                    Guides stay on this computer. Your agent receives ticket text and requested excerpts.
-                    Only you can send replies.
+                    <strong>
+                      {workspace ? workspace.name + ' · Local until you share' : 'Personal · Free'}
+                    </strong>
+                    Guides stay here until you choose to share them.
                   </span>
                 </div>
               </>
@@ -404,38 +556,46 @@ export function Wizard({ state, close, refresh, create }: Props) {
                 <h1 id="setup-title" tabIndex={-1}>
                   {existing ? 'Choose an agent for new accounts' : 'Connect your AI agent'}
                 </h1>
-                <p>
-                  Choose an agent you’ve signed in to on this computer. Your subscription limits apply.
-                </p>
+                <p>Your agent receives ticket text and relevant guides. Only you can send replies.</p>
                 <div
                   className="w-agents"
                   role="radiogroup"
                   aria-label={existing ? 'Agent for new accounts' : 'Project default agent'}
                 >
-                  {providers.map((id) => (
-                    <label
-                      key={id}
-                      className={'w-row w-provider' + (provider === id ? ' w-selected' : '')}
-                    >
-                      <input
-                        type="radio"
-                        name="agent"
-                        value={id}
-                        checked={provider === id}
-                        disabled={!!busy}
-                        onChange={() => {
-                          choose(id)
-                          setError('')
-                        }}
-                      />
-                      <Mark id={id} />
-                      <strong>{agentName[id]}</strong>
-                      <span>{detected(state, id) ? 'Detected' : 'Set path'}</span>
-                    </label>
-                  ))}
+                  {[...providers]
+                    .sort((a, b) => Number(!!detected(state, b)) - Number(!!detected(state, a)))
+                    .map((id) => (
+                      <label
+                        key={id}
+                        className={'w-row w-provider' + (provider === id ? ' w-selected' : '')}
+                      >
+                        <input
+                          type="radio"
+                          name="agent"
+                          value={id}
+                          checked={provider === id}
+                          disabled={!!busy}
+                          onChange={() => {
+                            choose(id)
+                            setError('')
+                          }}
+                        />
+                        <Mark id={id} />
+                        <strong>{agentName[id]}</strong>
+                        <span>{detected(state, id) ? 'Detected' : 'Not detected'}</span>
+                      </label>
+                    ))}
                 </div>
                 <details key={provider} open={!detected(state, provider)}>
-                  <summary>Executable path</summary>
+                  <summary>
+                    {detected(state, provider) ? 'Change app location' : 'Locate ' + agent}
+                  </summary>
+                  {!detected(state, provider) && (
+                    <p>
+                      Install and sign in to {agent} on this computer first. If it’s already installed,
+                      enter its command or full path.
+                    </p>
+                  )}
                   <label>
                     {agent + ' executable'}
                     <input
@@ -451,7 +611,7 @@ export function Wizard({ state, close, refresh, create }: Props) {
                   </label>
                 </details>
                 <p className="w-hint">
-                  Continue checks {agent} without sending a ticket.{' '}
+                  We’ll check {agent} without sending ticket data.{' '}
                   {existing ? 'Only new accounts use this choice.' : 'Change agents later in Settings.'}
                 </p>
               </>
@@ -462,6 +622,15 @@ export function Wizard({ state, close, refresh, create }: Props) {
                   {existing ? 'Add accounts to ' + existing.name : 'Connect your helpdesk'}
                 </h1>
                 <p>Choose a helpdesk or mailbox. Sending starts disabled.</p>
+                {sharing && !!workspace?.grants.length && (
+                  <div className="w-info">
+                    <Users />
+                    <span>
+                      <strong>Assigned by {workspace.name}</strong>
+                      {workspace.grants.map((g) => g.host).join(' · ')}
+                    </span>
+                  </div>
+                )}
                 {accounts.map((a, i) => {
                   const target = clean(a)
                   const tested = checked.has(a)
@@ -623,9 +792,9 @@ export function Wizard({ state, close, refresh, create }: Props) {
                               )}
                               {a.mode === 'gmail' && registered && (
                                 <p className="w-hint">
-                                  With b3.inbox sign-in, our server processes Google tokens during
-                                  connection and renewal without saving them. Your desktop connects
-                                  directly to Gmail for email.
+                                  {state.privateGmail
+                                    ? 'Your organization connects directly to Google. Gmail tokens stay off b3.inbox servers.'
+                                    : 'With b3.inbox sign-in, our server processes Google tokens during connection and renewal without saving them. Your desktop connects directly to Gmail for email.'}
                                 </p>
                               )}
                               {a.key && (
@@ -835,36 +1004,41 @@ export function Wizard({ state, close, refresh, create }: Props) {
                     </fieldset>
                   )
                 })}
-                <button
-                  className="link"
-                  disabled={!!busy || !valid || accounts.length >= 25}
-                  onClick={() => {
-                    setAccounts([...accounts, blank()])
-                    requestAnimationFrame(() =>
-                      body.current
-                        ?.querySelector<HTMLInputElement>('fieldset:last-of-type [data-source]')
-                        ?.focus(),
-                    )
-                  }}
-                >
-                  <Plus />
-                  Add another account
-                </button>
-                <label className="w-sharing">
-                  <Users size={19} aria-hidden="true" />
-                  <span>
-                    Set up team sharing after saving
-                    <small>Opens setup only. Nothing is shared until you choose what to share.</small>
-                  </span>
-                  <input
-                    type="checkbox"
-                    checked={sharing}
-                    onChange={(e) => setSharing(e.target.checked)}
-                  />
-                </label>
-                <p className="w-hint">
-                  Each account has its own encrypted database. Only a human can send replies.
-                </p>
+                {accounts.every((a) => !a.choosing) && (
+                  <>
+                    <button
+                      className="link"
+                      disabled={!!busy || !valid || accounts.length >= 25}
+                      onClick={() => {
+                        setAccounts([...accounts, blank()])
+                        requestAnimationFrame(() =>
+                          body.current
+                            ?.querySelector<HTMLInputElement>('fieldset:last-of-type [data-source]')
+                            ?.focus(),
+                        )
+                      }}
+                    >
+                      <Plus />
+                      Add another account
+                    </button>
+                    {workspace && (
+                      <label className="w-sharing">
+                        <Users size={19} aria-hidden="true" />
+                        <span>
+                          Review sharing with {workspace.name}
+                          <small>
+                            Opens setup only. Nothing is shared until you choose what to share.
+                          </small>
+                        </span>
+                        <input
+                          type="checkbox"
+                          checked={sharing}
+                          onChange={(e) => setSharing(e.target.checked)}
+                        />
+                      </label>
+                    )}
+                  </>
+                )}
               </>
             )}
           </div>
@@ -874,39 +1048,37 @@ export function Wizard({ state, close, refresh, create }: Props) {
               {error}
             </div>
           )}
-          <div className="w-actions">
-            {step !== 'projects' && (hasProjects || step !== 'workspace') && (
-              <button disabled={!!busy} onClick={() => go(back)}>
-                <ArrowLeft />
-                Back
-              </button>
-            )}
-            {(step === 'projects' || step === 'workspace') && (
-              <button className="link" disabled={!!busy} onClick={demo}>
-                {busy === 'save' && <LoaderCircle className="spin" />}Try demo inbox
-              </button>
-            )}
-            {step !== 'projects' && (
-              <button className="primary" disabled={!!busy || !valid} onClick={submit}>
-                {(busy === 'save' || busy === 'check-agent') && <LoaderCircle className="spin" />}
-                {busy === 'check-agent'
-                  ? 'Checking ' + agent
-                  : step === 'accounts'
-                    ? existing
-                      ? 'Save accounts'
-                      : 'Create project'
-                    : 'Continue'}
-                <ArrowRight />
-              </button>
-            )}
-            {step === 'projects' && hasProjects && (
-              <button disabled={!!busy} onClick={() => close()}>
-                Done
-              </button>
-            )}
-          </div>
+          {step !== 'welcome' && (
+            <div className="w-actions">
+              {step !== 'projects' && (
+                <button disabled={!!busy} onClick={() => go(back)}>
+                  <ArrowLeft />
+                  Back
+                </button>
+              )}
+              {step !== 'projects' && (
+                <button className="primary" disabled={!!busy || !valid} onClick={submit}>
+                  {(busy === 'save' || busy === 'check-agent') && <LoaderCircle className="spin" />}
+                  {busy === 'check-agent'
+                    ? 'Checking ' + agent
+                    : step === 'accounts'
+                      ? existing
+                        ? 'Save accounts'
+                        : 'Create project'
+                      : 'Continue'}
+                  <ArrowRight />
+                </button>
+              )}
+              {step === 'projects' && hasProjects && (
+                <button disabled={!!busy} onClick={() => close()}>
+                  Done
+                </button>
+              )}
+            </div>
+          )}
         </div>
       </div>
+    </>}
     </dialog>
   )
 }

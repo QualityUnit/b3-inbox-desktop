@@ -103,8 +103,7 @@ export function TicketMap({
       {source && <small>{source}</small>}
       <div className="line">
         <p>
-          {points.length} drafts ·{' '}
-          {compact ? 'Pick a bubble to select a topic.' : 'Drag a box, click dots or choose a topic.'}
+          <strong>{points.length.toLocaleString()} drafts</strong>
         </p>
         <button aria-pressed={compact} onClick={() => compactView(!compact)}>
           {compact ? 'Show tickets' : 'Show clusters'}
@@ -167,12 +166,12 @@ export function TicketMap({
               )}
             </svg>
           )}
-          <div className="truncate">
+          <div className="truncate mapHint">
             {compact
-              ? 'Bubble area represents the number of drafts.'
+              ? 'Size · draft count'
               : under
                 ? under.customer + ' · ' + under.subject
-                : 'Shift-drag to add another area. Nearby dots suggest similar questions.'}
+                : 'Drag to select · Shift-drag to add'}
           </div>
         </div>
         <div className="map-key">
@@ -183,7 +182,9 @@ export function TicketMap({
               onClick={() => pick(new Set(ids))}
             >
               <i style={{ background: color }} />
-              <span className="truncate">{label}</span>
+              <span className="truncate" title={label}>
+                {label}
+              </span>
               <b>{ids.length}</b>
             </button>
           ))}

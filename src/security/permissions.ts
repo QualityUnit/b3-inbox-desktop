@@ -17,6 +17,9 @@ export function permissionsPage(p: Policy) {
 <p>Readers can use approved guides. Contributors can submit private suggestions. Publishers can share guides and review other people's suggestions.</p>
 <div id="rows"></div><button id="save">Download permissions file</button><output></output>
 <p>Review the downloaded file and sign the policy using the offline owner tool. No changes take effect until you distribute the signed policy.</p>
+<h2>Chat channels</h2>
+<p>Choose devices allowed to read and write each channel. General and ticket conversations are department-wide.</p>
+<div id="channels"></div><button id="addChannel">Add channel</button> <button id="saveChannels">Download channels</button><output id="channelNotice"></output>
 <script>
 const members=${roster}
 function element(parent,tag,text){const e=document.createElement(tag);parent.append(e);if(text)e.textContent=text;return e}
@@ -58,6 +61,42 @@ document.getElementById('save').onclick=()=>{
  a.href=URL.createObjectURL(new Blob([JSON.stringify([...users.values()],null,2)],{type:'application/json'}))
  a.download='permissions.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)
  output.textContent='Prepared assignments for '+users.size+' users'
+}
+const channelRows=document.getElementById('channels')
+const scopes=[...new Set(members.flatMap(m=>m.departments))]
+function channelRow(row){
+ const card=element(channelRows,'article')
+ const name=element(element(card,'label','Channel name'),'input')
+ name.placeholder='billing'
+ name.maxLength=60
+ name.value=row?.room||''
+ const scope=element(element(card,'label','Department'),'select')
+ for(const s of scopes){let title=s;try{title=JSON.parse(s).reverse().join(' · ')}catch{};element(scope,'option',title).value=s}
+ if(row)scope.value=row.scope
+ const list=element(card,'div')
+ function fill(){
+  list.replaceChildren()
+  for(const m of members.filter(m=>m.departments.includes(scope.value))){
+   const box=element(element(list,'label',m.name+' · '+m.id),'input')
+   box.type='checkbox'
+   box.style.width='auto'
+   box.value=m.id
+   box.checked=!!row&&row.scope===scope.value&&row.members.includes(m.id)
+  }
+ }
+ scope.onchange=fill;fill()
+ element(card,'button','Remove channel').onclick=()=>card.remove()
+}
+for(const r of ${JSON.stringify(p.chatChannels ?? []).replaceAll('<', '\\u003c')})channelRow(r)
+document.getElementById('addChannel').onclick=()=>channelRow()
+document.getElementById('saveChannels').onclick=()=>{
+ const output=document.getElementById('channelNotice')
+ const chatChannels=[...channelRows.children].map(c=>({room:c.querySelector('input').value.trim(),scope:c.querySelector('select').value,members:[...c.querySelectorAll('input:checked')].map(b=>b.value).sort()}))
+ if(chatChannels.some(c=>!c.scope||!c.members.length||c.members.length>64||!/^[a-z0-9][a-z0-9._-]{0,59}$/.test(c.room)||['general','direct'].includes(c.room)||c.room.startsWith('ticket-')) || new Set(chatChannels.map(c=>JSON.stringify([c.room,c.scope]))).size!==chatChannels.length){output.textContent='Use unique lowercase names and select 1 to 64 enrolled devices per channel.';return}
+ const a=document.createElement('a')
+ a.href=URL.createObjectURL(new Blob([JSON.stringify({chatChannels},null,2)],{type:'application/json'}))
+ a.download='channels.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)
+ output.textContent='Prepared '+chatChannels.length+' channels for signing.'
 }
 </script>`
 }

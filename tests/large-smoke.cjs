@@ -24,9 +24,8 @@ app.on('browser-window-created', (_, win) =>
             '})()',
         )
       const snapshot = await run(`
-const demo=()=>[...document.querySelectorAll('button')].find(b=>b.textContent.includes('Try demo'))
-await wait(demo)
-demo().click()
+await wait(()=>document.querySelector('[data-personal]'))
+await window.inbox.saveProject({name:'Test workspace',knowledgeDir:'',provider:'demo',codexPath:'codex',accounts:[{label:'Test inbox',mode:'demo',host:'',key:'',department:''}]})
 await wait(()=>document.querySelector('textarea'))
 return window.inbox.snapshot()
 `)
@@ -175,4 +174,4 @@ if(!visible(document.querySelector('.suggestedReply textarea')))throw Error('Ret
     }
   }),
 )
-require('../dist/main.cjs')
+require('./start-desktop.cjs')

@@ -43,7 +43,8 @@ function inspect(root) {
     throw Error('Wrong desktop identity or version')
   const dist = path.join(app, 'dist')
   const expected = ['mail-clients.json', 'main.cjs', 'preload.cjs', 'knowledge/history.cjs', 'index.html']
-  if(mac) expected.push('attended.node')
+  if(target==='linux')expected.push('wayland.py')
+  expected.push('attended.node')
   for (const name of expected) regular(path.join(dist, name))
   require('./mail-clients.cjs').verifyManifest(path.join(dist, 'mail-clients.json'))
   for (const name of fs.readdirSync(dist, { recursive: true })) {
@@ -53,7 +54,7 @@ function inspect(root) {
     if (stat.isDirectory() && ['knowledge', 'assets'].includes(relative)) continue
     if (
       !stat.isFile() ||
-      !(expected.includes(relative) ||
+      !(expected.includes(relative) || relative === 'assets/speech.html' ||
         /^assets\/pdf\.worker\.min-[\w-]+\.mjs$/.test(relative) ||
         /^assets\/[^/]+\.(js|css|png|svg|webp|woff2?)$/.test(relative))
     )

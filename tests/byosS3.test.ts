@@ -180,7 +180,7 @@ test('enrolled account routes knowledge to GitHub and drafts and send claims to 
   const { objects } = fixture(t)
   const repo = 'https://github.com/acme/private'
   const githubToken = 'github_pat_' + 'a'.repeat(60)
-  let content = ''
+  let content = '', savedPath = ''
   t.mock.method(globalThis, 'fetch', async (target: string, o: RequestInit) => {
     assert.ok(target.startsWith('https://api.github.com/repos/acme/private'))
     assert.equal((o.headers as Record<string, string>).Authorization, 'Bearer ' + githubToken)
@@ -196,9 +196,11 @@ test('enrolled account routes knowledge to GitHub and drafts and send claims to 
     const path = target.split('/contents/')[1]
     assert.ok(path.startsWith('.b3/knowledge/k.'))
     if (o.method === 'PUT') {
+      savedPath = path
       content = JSON.parse(String(o.body)).content
       return Response.json({ content: { path, type: 'file' } }, { status: 201 })
     }
+    if (path !== savedPath) return new Response(null, { status: 404 })
     return Response.json({ path, type: 'file', encoding: 'base64', content })
   })
   const security = {

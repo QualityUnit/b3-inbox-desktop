@@ -5,12 +5,21 @@ import { DatabaseSync } from 'node:sqlite'
 import { SnapshotFeed } from './feed'
 import { randomUUID } from 'node:crypto'
 import { homedir } from 'node:os'
-import { mkdirSync, lstatSync, accessSync, constants, readdirSync, statSync } from 'node:fs'
-import { join, delimiter, isAbsolute } from 'node:path'
+import {
+  realpathSync,
+  mkdirSync,
+  lstatSync,
+  accessSync,
+  constants,
+  readdirSync,
+  statSync,
+} from 'node:fs'
+import { join, delimiter, isAbsolute, resolve, sep, dirname, basename } from 'node:path'
 import { z } from 'zod'
 import type { Account, NewAccount, NewProject, Project, Settings, AgentInfo, Snapshot } from '../types'
 import { archive } from '../knowledge/history'
 import { Service, type Dependencies } from './service'
+import type { Trust } from '../team/trust'
 
 export function detectAgents(): AgentInfo[] {
   const home = homedir()
@@ -59,9 +68,118 @@ const projectSchema = z.object({
   id: z.string().optional(),
   accounts: z.array(accountSchema).min(1).max(25),
 })
+// Compare whole directories, including nested sources and aliases via symlinks.
+// Resolve existing ancestors even when the final directory has not been created.
+function canonical(path: string) {
+  let dir = resolve(path)
+  const missing: string[] = []
+  while (!lstatSync(dir, { throwIfNoEntry: false })) {
+    if (dirname(dir) === dir) throw Error('Knowledge folder unavailable.')
+    missing.unshift(basename(dir))
+    dir = dirname(dir)
+  }
+  const normalized = join(realpathSync(dir), ...missing).normalize('NFC')
+  const value = process.platform === 'linux' ? normalized : normalized.toLowerCase()
+  return value.endsWith(sep) ? value : value + sep
+}
+function folders(project: Project) {
+  return [
+    project.knowledgeDir,
+    ...project.accounts.flatMap((a) => [a.knowledgeDir, a.sharedDir]),
+  ].filter((v): v is string => !!v)
+}
+type Selection = { projectId: string; accountId: string }
 export class Projects {
   private agents = detectAgents()
-  private projects: Project[] = []
+  private catalog: Project[] = []
+  private scope = ''
+  private generation = 0
+  private selections = new Map<string, Selection>()
+  private stores = new Map<string, DatabaseSync>()
+  get workspaceId() {
+    return this.scope
+  }
+  private get projects() {
+    return this.catalog.filter((p) => (p.workspaceId ?? '') === this.scope)
+  }
+  private permitted() {
+    const v = this.deps.organizations?.view()
+    return v?.signedIn && v.permissions?.desktop && v.organizations.some((o) => o.id === v.selected)
+      ? v.selected
+      : undefined
+  }
+  get personalProjects() {
+    this.checkScope()
+    return this.permitted()
+      ? this.catalog
+          .filter((p) => !p.workspaceId)
+          .map((p) => ({ id: p.id, name: p.name, accounts: p.accounts.length }))
+      : []
+  }
+  private unlocked() {
+    if (this.deps.organizations?.privacy().locked) throw Error('Unlock b3.inbox first.')
+  }
+  private checkScope(scope = this.scope) {
+    this.unlocked()
+    if (scope !== '' && (!scope || scope !== this.permitted()))
+      throw Error('Sign in to this organization with desktop access.')
+  }
+  private store(id: string) {
+    const cached = this.stores.get(id)
+    if (cached) return cached
+    const db = this.storage(id)
+    this.stores.set(id, db)
+    return db
+  }
+  private sharing(id: string) {
+    const db = this.store(id)
+    if (!db.prepare("select 1 from sqlite_master where type='table' and name='team'").get()) return
+    const row = db.prepare('select cipher from team where id=1').get()
+    if (!row) return
+    const credential = this.deps.decrypt(String(row.cipher))
+    if (!credential.startsWith('b3:')) return { workspace: '' }
+    const binding = JSON.parse(credential.slice(3)).binding
+    if (binding === undefined) return { workspace: '' }
+    return {
+      workspace: z
+        .string()
+        .regex(/^[a-z0-9][a-z0-9_-]{0,62}$/)
+        .parse(binding?.workspace),
+    }
+  }
+  // Old profiles may contain a mix of personal and organization-bound accounts
+  // under one project. Inspect only persisted team bindings, before opening any Service.
+  private migrate(p: Project, active: string) {
+    const groups = new Map<string, Account[]>()
+    for (const a of p.accounts) {
+      const org = this.sharing(a.id)?.workspace ?? ''
+      const group = groups.get(org) ?? []
+      group.push(a)
+      groups.set(org, group)
+    }
+    const original =
+      [...groups].find(([, as]) => as.some((a) => a.id === active))?.[0] ?? groups.keys().next().value
+    return [...groups].map(([org, accounts]) => ({
+      ...p,
+      accounts,
+      id: org === original ? p.id : randomUUID(),
+      workspaceId: org || undefined,
+      knowledgeDir: groups.size > 1 ? '' : p.knowledgeDir,
+    }))
+  }
+  private checkFolders(dirs: string[], scope: string, except = new Set<string>()) {
+    const others = this.catalog.filter((p) => (p.workspaceId ?? '') !== scope && !except.has(p.id))
+    if (!others.length) return
+    const requested = dirs.filter(Boolean).map(canonical)
+    if (!requested.length) return
+    for (const dir of others.flatMap(folders)) {
+      const path = canonical(dir)
+      if (requested.some((x) => x.startsWith(path) || path.startsWith(x)))
+        throw Error(
+          'This knowledge folder overlaps another workspace. Choose a separate folder or move the related projects together.',
+        )
+    }
+  }
   private projectId = ''
   private accountId = ''
   private handles = new Map<
@@ -73,6 +191,108 @@ export class Projects {
       mode: 'liveagent' | 'zendesk' | 'outlook' | 'gmail'
     }
   >()
+  suspend() {
+    this.generation++
+    this.handles.clear()
+    this.blank.setActive(false)
+    for (const service of this.services.values()) service.setActive(false)
+    this.projectId = this.accountId = ''
+  }
+  resume(signInWorkspace?: string) {
+    this.unlocked()
+    if (signInWorkspace) this.checkScope(signInWorkspace)
+    const row = this.db.prepare('select data from workspace where id=1').get()
+    if (!row) {
+      if (signInWorkspace) this.openScope(signInWorkspace)
+      return
+    }
+    const data = JSON.parse(String(row.data))
+    const projects: Project[] = data.projects
+    const ids = projects.flatMap((p) => p.accounts.map((a) => a.id))
+    if (new Set(ids).size !== ids.length || new Set(projects.map((p) => p.id)).size !== projects.length)
+      throw Error('Duplicate local project or account.')
+    this.catalog = projects
+      .filter(
+        (p) => !this.production || (p.provider !== 'demo' && p.accounts.every((a) => a.mode !== 'demo')),
+      )
+      .flatMap((p) => (data.scopeVersion === 1 ? [p] : this.migrate(p, data.accountId)))
+    const prior = this.catalog.find((p) => p.id === data.projectId)
+    this.selections = new Map(Object.entries(data.selections ?? {}))
+    if (prior)
+      this.selections.set(prior.workspaceId ?? '', { projectId: prior.id, accountId: data.accountId })
+    const requested = signInWorkspace ?? data.workspaceId ?? prior?.workspaceId ?? ''
+    this.openScope(requested && requested !== this.permitted() ? (this.permitted() ?? '') : requested)
+  }
+  refreshScope() {
+    this.unlocked()
+    if (this.scope && this.scope !== this.permitted()) this.openScope(this.permitted() ?? '')
+  }
+  selectWorkspace(id: string) {
+    this.checkScope(id)
+    if (id !== this.scope) this.openScope(id)
+  }
+  private openScope(id: string, target = this.selections.get(id)) {
+    this.checkScope(id)
+    const candidates = this.catalog.filter((p) => (p.workspaceId ?? '') === id)
+    const project = candidates.find((p) => p.id === target?.projectId) ?? candidates[0]
+    const account = project?.accounts.find((a) => a.id === target?.accountId) ?? project?.accounts[0]
+    this.suspend()
+    if (id !== this.scope) {
+      this.scope = id
+      // An empty workspace must never expose the last workspace's device or policy.
+      this.blank = new Service(new DatabaseSync(':memory:'), this.dependencies())
+    }
+    if (project && account) this.activate(project.id, account.id)
+    else {this.blank.setActive(true);this.persist()}
+  }
+  movePersonalProjects(ids: string[], workspaceId: string) {
+    this.checkScope()
+    if (!workspaceId || (this.scope && this.scope !== workspaceId))
+      throw Error('Select the destination organization first.')
+    this.checkScope(workspaceId)
+    if (!Array.isArray(ids) || !ids.length || new Set(ids).size !== ids.length)
+      throw Error('Choose personal projects to move.')
+    const selected = new Set(ids)
+    const moving = ids.map((id) => {
+      const project = this.catalog.find((p) => p.id === id && !p.workspaceId)
+      if (!project) throw Error('Choose a personal project.')
+      for (const a of project.accounts) {
+        if (this.services.get(a.id)?.resetBlocked) throw Error('Wait for background work to finish.')
+        if (this.sharing(a.id)) throw Error('Disconnect team sharing before moving a project.')
+      }
+      this.checkFolders(folders(project), workspaceId, selected)
+      return project
+    })
+    const project = moving.find((p) => p.id === this.projectId) ?? moving[0]
+    const account = project.accounts.find((a) => a.id === this.accountId) ?? project.accounts[0]
+    // A cached service carries a device identity and policy. Re-open moved databases
+    // under the destination's trust, including when moving from the destination UI.
+    const invalidate = () => {
+      for (const p of moving)
+        for (const a of p.accounts) {
+          this.services.get(a.id)?.setActive(false)
+          this.services.delete(a.id)
+        }
+    }
+    invalidate()
+    const previous = this.catalog
+    this.catalog = previous.map((p) => (selected.has(p.id) ? { ...p, workspaceId } : p))
+    try {
+      this.openScope(workspaceId, { projectId: project.id, accountId: account.id })
+    } catch (error) {
+      invalidate()
+      this.catalog = previous
+      this.suspend()
+      this.resume()
+      throw error
+    }
+  }
+  dropExpiredOrganizations() {
+    if (this.deps.organizations?.privacy().locked) return
+    this.refreshScope()
+    for (const p of this.projects)
+      for (const a of p.accounts) this.services.get(a.id)?.dropExpiredOrganization()
+  }
   get resetBlocked() {
     return this.blank.resetBlocked || [...this.services.values()].some((s) => s.resetBlocked)
   }
@@ -83,39 +303,57 @@ export class Projects {
     private deps: Dependencies,
     private storage: (id: string) => DatabaseSync,
     private home = homedir(),
+    private production = false,
+    private trustFor?: (id: string) => Trust,
   ) {
     db.exec('create table if not exists workspace(id integer primary key,data text)')
-    this.blank = new Service(new DatabaseSync(':memory:'), deps)
-    const row = db.prepare('select data from workspace where id=1').get()
-    if (row) {
-      const data = JSON.parse(String(row.data))
-      this.projects = data.projects
-      this.activate(data.projectId, data.accountId)
-    }
+    this.blank = new Service(new DatabaseSync(':memory:'), this.dependencies())
+    if (!deps.organizations?.privacy().locked) this.resume()
+  }
+  private get trust() {
+    return this.trustFor ? this.trustFor(this.scope) : this.deps.trust
+  }
+  private dependencies(): Dependencies {
+    return { ...this.deps, trust: this.trust, organizationId:this.scope }
   }
   get activeId() {
     return this.accountId
   }
   get connected() {
-    return !!this.accountId
+    return (
+      !!this.accountId &&
+      !this.deps.organizations?.privacy().locked &&
+      (!this.scope || this.scope === this.permitted())
+    )
   }
   get service() {
-    return this.services.get(this.accountId) ?? this.blank
+    return this.connected ? (this.services.get(this.accountId) ?? this.blank) : this.blank
   }
   private persist() {
+    if (this.projectId)
+      this.selections.set(this.scope, { projectId: this.projectId, accountId: this.accountId })
     this.db.prepare('insert or replace into workspace values(1,?)').run(
       JSON.stringify({
-        projects: this.projects,
+        scopeVersion: 1,
+        workspaceId: this.scope,
+        selections: Object.fromEntries(this.selections),
+        projects: this.catalog,
         projectId: this.projectId,
         accountId: this.accountId,
       }),
     )
   }
   private activate(projectId: string, accountId: string) {
+    this.checkScope()
     const project = this.projects.find((p) => p.id === projectId)
     if (!project?.accounts.some((a) => a.id === accountId)) throw Error('Unknown account')
+    const sharing = this.sharing(accountId)
+    if (sharing && sharing.workspace !== this.scope)
+      throw Error('This account belongs to a different workspace.')
+    this.checkFolders(folders(project), this.scope)
     if (!this.services.has(accountId))
-      this.services.set(accountId, new Service(this.storage(accountId), this.deps))
+      this.services.set(accountId, new Service(this.store(accountId), this.dependencies()))
+    this.generation++
     this.service.setActive(false)
     this.projectId = projectId
     this.accountId = accountId
@@ -132,17 +370,23 @@ export class Projects {
     return this.feed.poll(previous, await this.snapshot())
   }
   async snapshot(): Promise<Snapshot> {
+    this.checkScope()
+    const generation = this.generation
     const { projects, projectId, accountId, agents } = this
+    const state = await this.service.snapshot()
+    this.checkScope()
+    if (generation !== this.generation) throw Error('Workspace changed. Refresh the inbox.')
     return {
-      ...(await this.service.snapshot()),
+      ...state,
+      workspaceId: this.scope,
+      personalProjects: this.personalProjects,
       projects,
       projectId,
       accountId,
       agents,
-      security: this.deps.trust?.status(),
-      gmailConfigured:
-        !!process.env.GMAIL_CLIENT_ID ||
-        !!this.deps.hasGoogleClient?.(),
+      security: this.trust?.status(),
+      privateGmail: process.env.B3_PRIVATE_GMAIL_FILE !== undefined,
+      gmailConfigured: !!process.env.GMAIL_CLIENT_ID || !!this.deps.hasGoogleClient?.(),
       outlookConfigured: !!process.env.OUTLOOK_CLIENT_ID?.trim(),
       zendeskOAuth: !!process.env.ZENDESK_CLIENT_ID?.trim(),
     }
@@ -199,6 +443,7 @@ export class Projects {
         .testConnection(clean.department)
   }
   async importArchive(origin: string, folder: string) {
+    this.checkScope()
     const url = new URL(origin)
     if (url.protocol !== 'https:' || url.href !== url.origin + '/' || !isAbsolute(folder))
       throw Error('Use an HTTPS account origin and an absolute knowledge folder.')
@@ -262,20 +507,30 @@ export class Projects {
     return dir
   }
   private async addProject(input: NewProject, archiveOnly: boolean) {
+    this.checkScope()
     const { accounts, id, ...fields } = projectSchema.parse(input)
+    if (this.production && (fields.provider === 'demo' || accounts.some((a) => a.mode === 'demo')))
+      throw Error('Choose a connected inbox and an AI agent.')
     const existing = this.projects.find((p) => p.id === id)
     if (id && !existing) throw Error('Unknown project')
-    const project: Project = existing ?? { ...fields, id: randomUUID(), accounts: [] }
+    const project: Project = existing ?? {
+      ...fields,
+      workspaceId: this.scope || undefined,
+      id: randomUUID(),
+      accounts: [],
+    }
     const keys = accounts.map((a) => this.credential(a))
     if (!existing && !project.knowledgeDir && accounts.some((a) => a.mode !== 'demo'))
       project.knowledgeDir = this.defaultGuides(project)
+    this.checkFolders([project.knowledgeDir, ...accounts.map((a) => a.knowledgeDir ?? '')], this.scope)
     const added: Account[] = []
     for (const a of accounts) {
       const accountId = randomUUID()
-      const service = new Service(this.storage(accountId), this.deps)
+      const service = new Service(this.store(accountId), this.dependencies())
       const knowledgeDir =
         a.knowledgeDir || (a.mode === 'demo' ? '' : this.defaultGuides(project, accountId))
       const { mode, label, host, department } = a
+      this.checkFolders([knowledgeDir], this.scope)
       service.configure(
         {
           ...service.settings,
@@ -303,7 +558,7 @@ export class Projects {
     for (const a of accounts)
       if (a.mode === 'gmail' || a.mode === 'outlook' || a.key.startsWith('oauth:'))
         this.handles.delete(a.key)
-    if (!existing) this.projects.push(project)
+    if (!existing) this.catalog.push(project)
     project.accounts.push(...added)
     await this.switchAccount(project.id, added[0].id)
   }
@@ -311,7 +566,7 @@ export class Projects {
     if (!this.connected || account !== this.activeId) throw Error('Account changed.')
     const settings = this.service.settings
     if (settings.mode === 'demo') return []
-    const policy = this.deps.trust?.policy()
+    const policy = this.trust?.policy()
     this.agents = detectAgents()
     return agents.flatMap((id) => {
       if (policy && !policy.providers.includes(id)) return []
@@ -340,6 +595,8 @@ export class Projects {
     service.switchProvider(id, option.path)
   }
   async configure(s: Settings & { key?: string }) {
+    this.checkScope()
+    this.checkFolders([s.knowledgeDir?.trim(), s.sharedDir?.trim() ?? ''], this.scope)
     const project = this.projects.find((p) => p.id === this.projectId)!
     const a = project.accounts.find((a) => a.id === this.accountId)!
     if (s.host !== a.host || s.mode !== a.mode)

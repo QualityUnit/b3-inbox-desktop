@@ -1,4 +1,10 @@
-import { Assistance, tune } from './assistance'
+import { preferEfficientVideo } from './videoCodec'
+import {portalShare} from './portalShare'
+import { Assistance, tune, stopTuning } from './assistance'
+declare const B3_RUST_REMOTE: boolean
+const networkWorker = typeof B3_RUST_REMOTE !== 'undefined' && B3_RUST_REMOTE
+  ? () => new Worker(new URL('./network.worker.ts', import.meta.url), { type: 'module' })
+  : undefined
 import { z } from 'zod'
 
 export const maxParticipants = 6
@@ -26,6 +32,7 @@ type Signal = z.infer<typeof signal>
 type Invite = Extract<Signal, { type: 'invite' }>
 export type Party = { id: string; name: string }
 export type CallOptions = {
+  groupCalls?:boolean
   canHostControl?: boolean
   me: string
   room: string
@@ -121,7 +128,7 @@ export class CallSession {
     if (!this.authorized(to)) return
     await this.options().send(
       to,
-      JSON.stringify({ v: 1, type, room: c.invite.room, call: c.invite.call, at: Date.now(), ...extra }),
+      JSON.stringify({ v: 1, type, ...(c.invite.members.length>2?{group:true}:{}), room: c.invite.room, call: c.invite.call, at: Date.now(), ...extra }),
     )
   }
   private host(c: Session) {
@@ -155,6 +162,7 @@ export class CallSession {
   }
   start(ids: string[], video: boolean) {
     const { me, room } = this.options()
+    if (ids.length>1 && !this.options().groupCalls)return
     if (this.closed || this.current || ids.some((i) => !this.authorized(i))) return
     const invite = signal.safeParse({
       v: 1,
@@ -242,6 +250,7 @@ export class CallSession {
     if (m.type === 'invite') {
       if (
         c ||
+        (m.members.length>2&&!this.options().groupCalls)||
         this.seen.has(m.call) ||
         m.members[0] !== from ||
         !m.members.includes(me) ||
@@ -349,12 +358,15 @@ export class CallSession {
     }
     pc.onconnectionstatechange = () => {
       if (this.current !== c || c.links.get(id) !== link) return
-      if (pc.connectionState !== 'connected') link.assistance?.stop()
+      if (pc.connectionState !== 'connected') {
+        link.assistance?.stop()
+        stopTuning(link.video)
+      }
       if (pc.connectionState === 'failed' || pc.connectionState === 'closed')
         return this.drop(c, id, 'Connection lost.')
       if (pc.connectionState === 'connected') {
         if (link.video)
-          void tune(link.video, c.source === 'screen', !!c.low, c.invite.members.length - 1)
+          void tune(link.video, c.source === 'screen', !!c.low, c.invite.members.length - 1, networkWorker)
         clearTimeout(link.timer)
         clearTimeout(c.timeout)
         c.timeout = undefined
@@ -374,6 +386,8 @@ export class CallSession {
       link.video = pc.addTransceiver(c.local!.getVideoTracks()[0] ?? 'video', {
         direction: 'sendrecv',
       }).sender
+      await preferEfficientVideo(pc)
+      if (this.current !== c || c.links.get(id) !== link) return
       await this.signalDescription(c, id, pc, await pc.createOffer())
     } catch {
       this.drop(c, id, 'Could not start the connection.')
@@ -399,6 +413,8 @@ export class CallSession {
           video ? (c.local!.getVideoTracks()[0] ?? null) : c.local!.getAudioTracks()[0],
         )
       }
+      await preferEfficientVideo(pc)
+      if (this.current !== c || c.links.get(id) !== link) return
       await this.signalDescription(c, id, pc, await pc.createAnswer())
     } catch {
       this.drop(c, id, 'Could not answer the call.')
@@ -461,10 +477,10 @@ export class CallSession {
       if (this.current === c)
         this.problem = 'Capture limits unavailable. Using sender bandwidth controls.'
     }
-    if (this.current === c && c.source === 'screen' && c.local?.getVideoTracks()[0] === track) {
+    if (this.current === c && c.low === low && c.source === 'screen' && c.local?.getVideoTracks()[0] === track) {
       await Promise.all(
         [...c.links.values()].map(
-          (l) => l.video && tune(l.video, true, low, c.invite.members.length - 1),
+          (l) => l.video && tune(l.video, true, low, c.invite.members.length - 1, networkWorker),
         ),
       )
       this.update()
@@ -477,10 +493,14 @@ export class CallSession {
       c.local!.removeTrack(t)
     }
     c.source = undefined
-    for (const l of c.links.values()) void l.video?.replaceTrack(null).catch(() => {})
+    for (const l of c.links.values()) {
+      stopTuning(l.video)
+      void l.video?.replaceTrack(null).catch(() => {})
+    }
     this.update()
   }
-  async video(source: 'screen' | 'camera') {
+  private portalCapture?: AbortController
+  async video(source: 'screen' | 'camera', assisted=false) {
     const c = this.current
     if (!c?.local || c.changing) return
     this.problem = undefined
@@ -493,7 +513,7 @@ export class CallSession {
     try {
       const stream =
         source === 'screen'
-          ? await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false })
+          ? assisted ? await portalShare((this.portalCapture=new AbortController()).signal) : await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false })
           : await navigator.mediaDevices.getUserMedia({ video: camera, audio: false })
       const track = stream.getVideoTracks()[0]
       if (this.current !== c || !track) {
@@ -529,6 +549,7 @@ export class CallSession {
     if (!link) return
     c.links.delete(id)
     clearTimeout(link.timer)
+    stopTuning(link.video)
     link.assistance?.close()
     link.pc.onconnectionstatechange = null
     link.pc.close()
@@ -552,13 +573,15 @@ export class CallSession {
   checkPeers() {
     const c = this.current
     if (!c) return
+    if(c.invite.members.length>2&&!this.options().groupCalls)return this.end('Group calling is no longer available.',false)
     if (!this.options().canHostControl)
-      for (const link of c.links.values()) if (link.assistance?.hosting) link.assistance.stop()
+      for (const link of c.links.values()) if (link.assistance?.hosting || link.assistance?.pending) link.assistance.stop()
     for (const id of c.invite.members)
       if (id !== this.options().me && !this.authorized(id))
         this.drop(c, id, 'Participant left the room.')
   }
   end(problem?: string, notify = true) {
+    this.portalCapture?.abort()
     const c = this.current
     if (!c) return
     this.current = undefined

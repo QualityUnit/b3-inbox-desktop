@@ -1,3 +1,4 @@
+import { monitorScreen } from './network'
 import type { Access, InputEvent } from '../core/assistance'
 import { inputEvent } from '../core/assistance'
 
@@ -14,16 +15,60 @@ export function position(
   const py = (y - box.top - (box.height - h * scale) / 2) / (h * scale)
   if (px >= 0 && px <= 1 && py >= 0 && py <= 1) return { x: px, y: py }
 }
-export async function tune(sender: RTCRtpSender, screen: boolean, low: boolean, peers: number) {
-  try {
+const tuning = new WeakMap<RTCRtpSender, AbortController>()
+export function stopTuning(sender?: RTCRtpSender) {
+  if (!sender) return
+  tuning.get(sender)?.abort()
+  tuning.delete(sender)
+}
+
+export async function tune(
+  sender: RTCRtpSender,
+  screen: boolean,
+  low: boolean,
+  peers: number,
+  createWorker?: () => Worker,
+) {
+  if (sender.track?.kind === 'audio') return
+  stopTuning(sender)
+  const controller = new AbortController()
+  tuning.set(sender, controller)
+  const track = sender.track
+  const maxBitrate = Math.floor((screen ? (low ? 300000 : 2400000) : 800000) / Math.max(1, peers))
+  const maxFps = screen ? (low ? 5 : 18) : 24
+  const apply = async (bitrate: number, fps: number) => {
+    if (controller.signal.aborted || sender.track !== track) return
     const p = sender.getParameters()
-    if (!p.encodings?.length) return
+    if (!p.encodings?.length) return false
     for (const enc of p.encodings) {
-      enc.maxBitrate = Math.floor((screen ? (low ? 300000 : 2400000) : 800000) / Math.max(1, peers))
-      enc.maxFramerate = screen ? (low ? 5 : 18) : 24
+      enc.maxBitrate = Math.floor(bitrate / p.encodings.length)
+      enc.maxFramerate = fps
     }
     p.degradationPreference = screen ? 'maintain-resolution' : 'balanced'
     await sender.setParameters(p)
+    return true
+  }
+  try {
+    if (!(await apply(maxBitrate, maxFps))) return
+    if (
+      screen &&
+      track?.readyState === 'live' &&
+      sender.track === track &&
+      !controller.signal.aborted &&
+      createWorker &&
+      typeof sender.getStats === 'function'
+    ) {
+      monitorScreen(
+        sender,
+        maxBitrate,
+        maxFps,
+        controller.signal,
+        async (rate, fps) => {
+          await apply(rate, fps)
+        },
+        createWorker(),
+      )
+    }
   } catch {
     /* The browser still runs congestion control on unsupported encoders. */
   }

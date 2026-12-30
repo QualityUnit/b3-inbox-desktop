@@ -15,7 +15,7 @@
   min-height: 0;
 }
 .libraryGrid.withChat {
-  grid-template-columns: auto minmax(0, 1fr) clamp(285px, 30%, 440px);
+  grid-template-columns: auto minmax(0, 1fr) var(--ask-width, clamp(285px, 30%, 440px));
 }
 .libraryGrid > * {
   min-width: 0;
@@ -347,6 +347,26 @@
 }
 .libraryTree button[draggable='true'] {
   cursor: grab;
+}
+.libraryTree .categoryDrop {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 6px;
+  padding: 10px 6px;
+  border: 1px dashed var(--teal);
+  border-radius: 9px;
+  background: var(--tint);
+  color: var(--teal);
+  font-size: 13px;
+  font-weight: 600;
+}
+.libraryTree .categoryDrop svg {
+  color: inherit;
+  pointer-events: none;
 }
 .libraryTree form input {
   width: 100%;

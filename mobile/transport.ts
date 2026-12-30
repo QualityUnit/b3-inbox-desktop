@@ -1,7 +1,7 @@
 import { Assembly, hostedRelay, relayText, transmit } from './relay.ts'
 import { encode, decode, frame, listing, pair, response, unframe, type Ticket } from './protocol.ts'
 
-type Path = '/pair' | '/drafts' | '/action'
+type Path = '/calls' | '/passkey' | '/pair' | '/drafts' | '/action'
 type Reply = { status: number; data: unknown }
 export type Transport = { call: (path: Path, body?: unknown) => Promise<Reply>; close: () => void }
 type Options = {
@@ -13,16 +13,19 @@ type Options = {
 
 // Once closed, a transport never retries. A new desktop QR code is required.
 export function connect(qr: Ticket, options: Options): Transport {
+  // Keep the secret out of the long-lived socket callbacks. Never modify caller data.
+  let pairingToken = 'origin' in qr ? qr.token : ''
+  let key: Uint8Array | undefined = 'relay' in qr ? decode(qr.key) : undefined
+  qr = 'relay' in qr ? { ...qr, key: '' } : { ...qr, token: '' }
   const hosted = 'relay' in qr && qr.relay === hostedRelay
   const fragments = new Assembly()
-  let snapshot: { revision: string; items: string } | undefined
+  let snapshot: { revision: string; items: string; calling?: boolean } | undefined
   let reconnect: ReturnType<typeof setTimeout> | undefined
   let closed = false
   let inFlight = false
   let paired = false
   let bearer = ''
   let socket: WebSocket | undefined
-  let key: Uint8Array | undefined
   const random = () => options.randomBytes?.(16) ?? crypto.getRandomValues(new Uint8Array(16))
   let challenge = ''
   let counter = 0
@@ -37,6 +40,7 @@ export function connect(qr: Ticket, options: Options): Transport {
     clearTimeout(reconnect)
     fragments.clear()
     snapshot = undefined
+    pairingToken = ''
     stop?.abort()
     const credential = bearer
     bearer = ''
@@ -106,7 +110,10 @@ export function connect(qr: Ticket, options: Options): Transport {
     if (path === '/pair' && result.status === 202) {
       const session = pair.parse(data)
       bearer = session.token
-      return { status: 202, data: { code: session.code } }
+      return {
+        status: 202,
+        data: { code: session.code, ...(session.passkey ? { passkey: session.passkey } : {}) },
+      }
     }
     return { status: result.status, data }
   }
@@ -123,7 +130,7 @@ export function connect(qr: Ticket, options: Options): Transport {
         const request =
           path === '/pair'
             ? { path, body: { challenge } }
-            : path === '/action'
+            : path === '/action' || path === '/passkey' || path === '/calls'
               ? { path, body }
               : hosted && snapshot
                 ? { path, body: { revision: snapshot.revision } }
@@ -141,7 +148,6 @@ export function connect(qr: Ticket, options: Options): Transport {
         send()
         return
       }
-      key = decode(q.key)
       function open(retry: boolean) {
         const ws = (socket = options.webSocket(q.relay))
         if (hosted) ws.binaryType = 'arraybuffer'
@@ -202,7 +208,9 @@ export function connect(qr: Ticket, options: Options): Transport {
       timer = setTimeout(failed, path === '/action' ? 180000 : 15000)
       try {
         const data =
-          'origin' in qr ? await direct(qr.origin, qr.token, path, body) : await relay(qr, path, body)
+          'origin' in qr
+            ? await direct(qr.origin, pairingToken, path, body)
+            : await relay(qr, path, body)
         if (closed) throw Error('Connection ended')
         if (path === '/pair') {
           if (
@@ -210,6 +218,7 @@ export function connect(qr: Ticket, options: Options): Transport {
             ('relay' in qr && (data.data as { challenge: string }).challenge !== challenge)
           )
             throw Error('Pair again')
+          pairingToken = ''
           paired = true
           challenge = ''
         } else if (
@@ -233,11 +242,19 @@ export function connect(qr: Ticket, options: Options): Transport {
               throw Error('Invalid revision')
             return {
               status: 200,
-              data: listing.parse({ items: JSON.parse(snapshot.items), remaining: reply.remaining }),
+              data: listing.parse({
+                items: JSON.parse(snapshot.items),
+                calling: snapshot.calling,
+                remaining: reply.remaining,
+              }),
             }
           }
           const fresh = listing.parse(reply)
-          snapshot = { revision: reply.revision, items: JSON.stringify(fresh.items) }
+          snapshot = {
+            revision: reply.revision,
+            items: JSON.stringify(fresh.items),
+            calling: fresh.calling,
+          }
           return { status: 200, data: fresh }
         }
         return data

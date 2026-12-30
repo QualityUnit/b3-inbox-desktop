@@ -1,3 +1,7 @@
+import {OrganizationChat} from '../team/organizationChat'
+import { newest, slot } from '../team/editions'
+import { ChatWake } from '../team/wake'
+import { cloudSync, type Organizations, type Binding } from './organizations'
 import { askView } from '../agents/view'
 import { shelf } from '../knowledge/shelf'
 import { attachment, withFile, type Attachment } from '../agents/attachment'
@@ -52,6 +56,8 @@ import { z } from 'zod'
 export interface Dependencies {
   hasGoogleClient?: () => boolean
   trust?: Trust
+  organizations?: Organizations
+  organizationId?:string
   encrypt(value: string): string
   decrypt(cipher: string): string
   connect(
@@ -103,6 +109,7 @@ const schema = z.object({
   retentionMonths: z.number().int().min(0).max(120).optional(),
   learnHistory: z.boolean().optional(),
   indexPrimary: z.boolean().optional(),
+  historyMonths: z.number().int().min(1).max(1200).optional(),
   historyFrom: z.iso.date().optional(),
   historyTo: z.iso.date().optional(),
   guideTypes: z
@@ -193,7 +200,7 @@ export class Service {
   private skillEvidence(t: Ticket) {
     const { root, department, company } = this.subscription
     const secure =
-      this.team?.matches(t) && this.team.channel ? this.team.guidanceStore.channel!.policy : undefined
+      this.team?.matches(t) && this.team.channel?.sharing.knowledge ? this.team.guidanceStore.channel!.policy : undefined
     const entries = readSkills(root, {
       company,
       department: t.department === department ? department : '',
@@ -246,12 +253,17 @@ export class Service {
     const saved = credential.startsWith('b3:')
       ? JSON.parse(credential.slice(3))
       : { token: '', options: { mode: 'disabled' } }
+    const login =
+      saved.binding && this.deps.organizations
+        ? { binding: saved.binding, client: this.deps.organizations }
+        : undefined
+    if (saved.binding && !login) throw Error('Organization access unavailable.')
     return new Team(
       ['github', 's3', 'mesh'].includes(saved.options.mode) ? url : teamOrigin(url),
       saved.token,
       this.settings.host,
       department,
-      new Channel(trust, saved.options, this.settings.mode, url, this.settings.host, department),
+      new Channel(login ? trust.forDepartment(JSON.stringify([this.settings.mode,this.settings.host,department])) : trust, saved.options, this.settings.mode, url, this.settings.host, department, login),
     )
   }
   private timeline: Timeline
@@ -505,6 +517,7 @@ export class Service {
   }
   knowledgeAccess(company: boolean) {
     const channel = this.team?.guidanceStore.channel
+    if (channel && !channel.sharing.knowledge) throw Error('Knowledge sharing is off.')
     if (!channel || typeof company !== 'boolean') throw Error('Connect encrypted sharing first.')
     const p = channel.policy,
       scope = company ? '' : channel.scope
@@ -523,15 +536,32 @@ export class Service {
     const connection = this.team
     const team = connection?.guidanceStore
     if (!team?.channel || !this.deps.trust) throw Error('Connect to encrypted sharing first.')
+    if (!team.channel.sharing.knowledge) throw Error('Knowledge sharing is off.')
     if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(name) || typeof company !== 'boolean')
       throw Error('Enter a lowercase name, using hyphens for spaces.')
     const epoch = team.channel.policy.epoch
+    const generation=this.activation
+    const check=()=>{
+      if(!this.active||generation!==this.activation||connection!==this.team||team.channel?.policy.epoch!==epoch)
+        throw Error('Workspace changed. Open the guide again.')
+    }
+    const match=/^(latest|update|enable):([0-9]{1,9})$/.exec(action)
+    const edition=Number(match?.[2]??0)
+    if(match){
+      check()
+      if(match[1]==='latest')return newest(team,name,company,edition,check)
+      if(!edition)throw Error('Open the current guide first.')
+    }
     const args = [name, team.department, Number(company)]
     if (action === 'forget') {
       this.db.prepare('delete from guidance where name=? and department=? and company=?').run(...args)
       return ''
     }
-    if (action === 'read') return team.knowledge(name, company)
+    if (action === 'read') {
+      const current=await newest(team,name,company,0,check)
+      if(!current) throw Error('No matching shared guidance in this key version.')
+      return String(JSON.parse(current).body)
+    }
     const pending = 'review/' + team.channel.trust.keys.device.id + '/' + name
     if (action === 'review') return team.knowledge(pending, company)
     if (typeof body !== 'string') throw Error('Missing guidance.')
@@ -542,20 +572,29 @@ export class Service {
       department: company ? '' : team.department,
       body,
     }).body
-    if (action === 'use') {
+    if(match?.[1]==='update'){
+      if(!team.channel.policy.allowExport || this.knowledgeAccess(company).role!=='publisher')throw Error('Publishing is restricted.')
+      const base=await team.knowledge(slot(name,edition),company)
+      check()
+      if(base!==reviewer)throw Error('The original guide changed. Reopen it before publishing.')
+      return team.knowledge(slot(name,edition+1),company,checked,check)
+    }
+    if (action === 'use'||match?.[1]==='enable') {
       if (
-        (await team.knowledge(name, company)) !== checked ||
+        (match ? (await team.knowledge(slot(name,edition), company)) !== checked ||
+          !!(await team.findKnowledge(slot(name,edition+1),company)) : (await this.guidance(name,company))!==checked) ||
         this.team !== connection ||
         team.channel.policy.epoch !== epoch
       )
         throw Error('Guidance changed. Review it again.')
+      check()
       this.db.prepare('insert or replace into guidance values(?,?,?,?,?)').run(...args, epoch, checked)
       return checked
     }
     if (action === 'suggest') {
       if (!reviewer || !this.knowledgeAccess(company).reviewers.some((x) => x.id === reviewer))
         throw Error('Choose an eligible reviewer.')
-      return team.knowledge('review/' + reviewer + '/' + name, company, checked)
+      return team.knowledge('review/' + reviewer + '/' + name, company, checked, check)
     }
     if (action === 'approve') {
       if (
@@ -564,17 +603,18 @@ export class Service {
         team.channel.policy.epoch !== epoch
       )
         throw Error('Review the exact suggestion before approval.')
-      return team.knowledge(name, company, checked)
+      return team.knowledge(name, company, checked, check)
     }
     if (action === 'publish') {
       if (!team.channel.policy.allowExport) throw Error('Publishing is blocked by company policy.')
-      return team.knowledge(name, company, checked)
+      return team.knowledge(name, company, checked, check)
     }
     throw Error('Unsupported guidance action.')
   }
   shareVectors(enable: boolean) {
     if (typeof enable !== 'boolean' || this.team?.mode !== 'cloud')
       throw Error('Connect encrypted cloud first.')
+    if (enable && !this.team.channel?.sharing.knowledge) throw Error('Knowledge sharing is off.')
     if (enable && !this.team.channel?.policy.allowExport)
       throw Error('Company policy disables vector sharing.')
     this.db.prepare('insert or replace into vectorConsent values(1,?)').run(Number(enable))
@@ -587,27 +627,42 @@ export class Service {
       throw Error('Account changed')
     return exchangeVectors(team, department, key, input, () => this.team === team && this.vectors)
   }
+  private organizationChat?:OrganizationChat
   private chatRoom: TeamChat
   controller(id: string) {
     return this.chatRoom.controller(this.team, id)
   }
-  callsEnabled() {
-    return this.active && this.chatRoom.calls(this.team)
+  canScheduleMeetings() {
+    return this.callsEnabled() && !!this.organizationChat
   }
-  teamChat(
+  callsEnabled() {
+    return this.active && this.chatRoom.calls(this.organizationChat??this.team)
+  }
+  private wakes = new ChatWake()
+  async teamChat(
     input: ChatInput,
     confirm: (purpose: string) => boolean,
     download: (attachment: NonNullable<ChatMessage['attachment']>) => Promise<void>,
+    notify?:()=>void,
   ) {
-    const team = this.team,
-      s = this.settings
-    const current = () => this.active && this.team === team && this.settings === s
+    const {organizationId,trust,organizations}=this.deps
+    const generation=this.activation, configured=this.team, s=this.settings
+    const current=()=>this.active && this.activation===generation && this.team===configured && this.settings===s
+    if((!configured||configured.channel?.login&&configured.channel.trust!==trust) && organizationId && trust && organizations && !trust.status().pinned && !trust.status().managed && !trust.status().locked){
+      this.organizationChat??=new OrganizationChat(organizations,organizationId,trust)
+      await this.organizationChat.refresh(input.op==='send')
+    } else if(this.organizationChat){
+      this.wakes.stop()
+      this.organizationChat=undefined
+    }
+    if(!current())throw Error('Workspace changed.')
+    const team=this.organizationChat??configured
     return this.chatRoom.run(team, input, {
       current,
       download,
       ticket: (id) => {
         const ticket = this.items.get(id)
-        return !!ticket && !!team?.matches(ticket)
+        return !this.organizationChat && !!ticket && !!configured?.matches(ticket)
       },
       assist: async (task, text) => {
         this.deps.trust?.checkAI(s)
@@ -634,12 +689,19 @@ export class Service {
         this.deps.trust?.checkAI(s)
         return result.body
       },
+    }).then(state=>{
+      if(current() && notify){
+        if(!state.enabled||state.error)this.wakes.stop()
+        else void this.wakes.watch(team,()=>{if(current())notify()})
+      }
+      return {...state,live:this.wakes.live}
     })
   }
   private team?: Team
   private teamError = ''
   private exchanging = false
   private lastExchange = 0
+  private lastDraftCheck = 0
   async reconnectRepo(url: string, token: string) {
     const original = this.team
     if (
@@ -666,6 +728,22 @@ export class Service {
     }
   }
   async setTeam(url: string, department: string, token: string, options?: Options) {
+    return this.configureTeam(url, department, token, options)
+  }
+  async connectOrganization(department: string, binding: Binding) {
+    if (!this.deps.trust || !this.deps.organizations || !this.active)
+      throw Error('Choose a live helpdesk account first.')
+    return this.configureTeam(cloudSync, department, '', { mode: 'cloud' }, binding)
+  }
+  dropExpiredOrganization() {
+    const team = this.team
+    const login = team?.channel?.login
+    if (team && login && !login.client.authorized(login.binding, team.host, team.department)) {
+      this.settings.liveWrites = false
+      if (!this.busy && !this.exchanging) this.detachTeam()
+    }
+  }
+  private async configureTeam(url: string, department: string, token: string, options?: Options, binding?: Binding) {
     if (this.busy || this.exchanging) throw Error('Wait for current work to finish.')
     if (this.settings.mode === 'demo') throw Error('Team drafts require a live account.')
     if (this.team && url) throw Error('Disconnect the existing team first.')
@@ -677,18 +755,20 @@ export class Service {
       }
       if (
         !department.trim() ||
-        (options?.mode !== 'mesh' &&
+        (!binding &&
+          options?.mode !== 'mesh' &&
           token.trim().length < (options?.mode === 's3' ? 1 : options?.mode === 'github' ? 20 : 32))
       )
         throw Error('Enter the department ID and storage credential.')
 
       const credential = this.deps.trust
-        ? 'b3:' + JSON.stringify({ token: token.trim(), options })
+        ? 'b3:' + JSON.stringify({ token: token.trim(), options, binding })
         : token.trim()
       const team = this.buildTeam(url.trim(), department.trim(), credential)
       this.exchanging = true
       try {
         await team.test()
+        if (binding && (!this.active || !team.channel?.policy)) throw Error('Account changed.')
         this.db
           .prepare('insert or replace into team values(1,?,?,?)')
           .run(team.url, team.department, this.deps.encrypt(credential))
@@ -697,22 +777,28 @@ export class Service {
         this.exchanging = false
       }
     } else {
-      this.db.exec('delete from team;delete from guidance;delete from vectorConsent')
-      this.team = undefined
-      this.vectors = false
-      for (const t of this.items.values())
-        if (t.team && ['ready', 'review', 'failed'].includes(t.status))
-          this.save({
-            ...t,
-            team: undefined,
-            draft: undefined,
-            evidence: [],
-            chat: [],
-            status: 'queued',
-          })
+      this.detachTeam()
     }
+    this.lastDraftCheck=0
     this.teamError = ''
     await this.exchange()
+  }
+  private detachTeam() {
+    this.teamError = ''
+    this.db.exec('delete from team;delete from guidance;delete from vectorConsent')
+    this.wakes.stop()
+    this.team = undefined
+    this.vectors = false
+    for (const t of this.items.values())
+      if (t.team && ['ready', 'review', 'failed'].includes(t.status))
+        this.save({
+          ...t,
+          team: undefined,
+          draft: undefined,
+          evidence: [],
+          chat: [],
+          status: 'queued',
+        })
   }
   private sharedInfo(r: Awaited<ReturnType<Team['save']>>): NonNullable<Item['team']> {
     const { version, author, updated, reviewRequired, canApprove, approvedBy } = r
@@ -726,7 +812,9 @@ export class Service {
   }
   private async exchange() {
     const team = this.team
-    if (!team || team.mode === 'github' || this.sending || this.exchanging) return
+    if (!this.active || !team?.draftsEnabled || this.sending || this.exchanging) return
+    const generation = this.activation
+    const current = () => this.active && generation === this.activation && team === this.team
     this.lastExchange = Date.now()
     this.exchanging = true
     try {
@@ -739,9 +827,11 @@ export class Service {
             (t.status === 'uncertain' && t.error?.startsWith('Team status: sending'))),
       )
       for (let i = 0; i < active.length; i += 100) {
+        if (!current()) return
         const batch = active.slice(i, i + 100)
         const remote = await team.read(batch)
         for (const t of batch) {
+          if (!current()) return
           if (this.items.get(t.id)?.version !== t.version) continue
           const r = remote.find((x) => x.id === t.id && x.revision === t.revision)
           if (!r) {
@@ -756,7 +846,10 @@ export class Service {
               continue
             }
             if (t.draft?.body.trim()) {
-              const saved = await team.save(t, t.draft.body)
+              const saved = await team.save(t, t.draft.body, () => {
+                if (!current()) throw Error('Workspace changed.')
+              })
+              if (!current()) return
               if (this.items.get(t.id)?.version === t.version)
                 this.save({ ...t, team: this.sharedInfo(saved) })
             }
@@ -813,9 +906,12 @@ export class Service {
           })
         }
       }
-      this.teamError = ''
+      if(current()){
+        if(active.length)this.lastDraftCheck=Date.now()
+        this.teamError = ''
+      }
     } catch (e) {
-      this.teamError = message(e)
+      if(current())this.teamError = message(e)
     } finally {
       this.exchanging = false
       this.fill()
@@ -824,7 +920,12 @@ export class Service {
   private async publish(t: Item, body: string, beforeWrite?: () => void) {
     const team = this.team
     if (!team?.scope(t)) return undefined
-    const result = await team.save(t, body, beforeWrite)
+    const generation = this.activation
+    const result = await team.save(t, body, () => {
+      if (!this.active || this.activation !== generation || this.team !== team)
+        throw Error('Workspace changed.')
+      beforeWrite?.()
+    })
     if (this.items.get(t.id)?.version !== t.version)
       throw Error('Draft changed during save. Review the current version.')
     return this.sharedInfo(result)
@@ -970,9 +1071,13 @@ export class Service {
   private daily: DailyDrafts
   private synced = false
   private active = true
+  private activation = 0
   setActive(active: boolean) {
+    if (!active) {this.activation++;this.organizationChat=undefined}
     this.active = active
     if (!active) {
+      this.lastDraftCheck=this.lastExchange=0
+      this.wakes.stop()
       this.settings.liveWrites = false
       this.synced = false
     }
@@ -1058,6 +1163,7 @@ export class Service {
         this.deps.decrypt(String(board.cipher)),
       )
     this.load()
+    this.dropExpiredOrganization()
   }
   private actionUsage: Record<string, number> = {}
   private load() {
@@ -1148,7 +1254,7 @@ export class Service {
     return [...this.items.values()]
   }
   async snapshot() {
-    if (!this.syncing && Date.now() - this.lastExchange > (this.team?.mode === 's3' ? 60000 : 8000))
+    if (!this.syncing && Date.now() - this.lastExchange > (this.team?.mode === 's3' ? 60000 : this.teamError ? 15000 : 2500))
       void this.exchange()
     return {
       departmentNames: this.departmentNames,
@@ -1168,7 +1274,10 @@ export class Service {
           { drafts: number; revisions: number; tokens: number; measured: number } | undefined),
       },
       team: {
+        checking: !!this.team?.draftsEnabled && this.exchanging,
+        checkedAt:this.team?.draftsEnabled ? this.lastDraftCheck : undefined,
         vectors: this.vectors,
+        sharing: this.team?.channel?.login ? this.team.channel.sharing : undefined,
         mode: this.team?.channel?.options.mode,
         github: this.team?.channel?.options.github?.url,
         peers: this.team?.mode === 'mesh' ? this.team.storage?.status?.() : undefined,
@@ -1366,6 +1475,7 @@ export class Service {
       key ||
       !!old.learnHistory !== !!s.learnHistory ||
       old.indexPrimary !== s.indexPrimary ||
+      old.historyMonths !== s.historyMonths ||
       old.historyFrom !== s.historyFrom ||
       old.historyTo !== s.historyTo ||
       JSON.stringify(old.guideTypes) !== JSON.stringify(s.guideTypes) ||
@@ -1513,6 +1623,8 @@ export class Service {
       return true
     }
     if (e instanceof AccessDenied && this.settings.mode !== 'demo') {
+      this.lastDraftCheck=this.lastExchange=0
+      this.wakes.stop()
       this.settings.liveWrites = false
       this.synced = false
       this.items.clear()
@@ -1529,7 +1641,9 @@ export class Service {
     return false
   }
   async sync() {
-    if (this.syncing || this.sending || this.exchanging) return
+    if (!this.active || this.syncing || this.sending || this.exchanging) return
+    const generation = this.activation
+    const valid = () => this.active && this.activation === generation
     this.syncing = true
     this.synced = false
     try {
@@ -1540,6 +1654,7 @@ export class Service {
         this.skills = []
       }
       await this.history.refresh(this.settings)
+      if (!valid()) return
       if (!demo && !this.cipher && this.settings.autoDraft === false) {
         this.notice = 'Live sync is off. Connect LiveAgent to import current tickets.'
         return
@@ -1554,6 +1669,7 @@ export class Service {
         [...this.items].filter(([, t]) => !['sent', 'resolved', 'uncertain'].includes(t.status)),
       )
       const client = demo ? null : await this.connection()
+      if (!valid()) return
       const department = this.settings.department
       if (
         client?.departments &&
@@ -1562,6 +1678,7 @@ export class Service {
       ) {
         try {
           const names = departmentLabels(await client.departments())
+          if (!valid()) return
           this.db
             .prepare('insert or replace into departmentNames values(?,?)')
             .run(this.settings.host, JSON.stringify(names))
@@ -1574,6 +1691,7 @@ export class Service {
           this.refreshNamesAt = Date.now() + 300000
         }
       }
+      if (!valid()) return
       const listed = client
         ? await client.list(
             department,
@@ -1592,6 +1710,7 @@ export class Service {
           if (!ids.has(id) && !['sent', 'resolved', 'uncertain'].includes(t.status)) {
             if (t.team && this.team?.scope(t) && client?.isCurrent) {
               const current = await client.isCurrent(t)
+              if (!valid()) return
               if (current) continue
               await this.team.invalidate(t).catch(() => {})
             }
@@ -1612,6 +1731,7 @@ export class Service {
         'select i.data from hiddenInbox h join inbox i using(scope,id) where h.scope=? and h.id=?',
       )
       for (const t of rows) {
+        if (!valid()) return
         const current = this.items.get(t.id)
         if (!demo && !current) {
           if (this.retention.retired(this.scope, t)) continue
@@ -1668,6 +1788,7 @@ export class Service {
         this.save({ ...t, status: 'queued', version: 0, evidence: [], chat: [] })
       }
       if (this.team) await this.exchange()
+      if (!valid()) return
       this.recordMap()
       this.synced = true
       this.notice =
@@ -1838,7 +1959,7 @@ export class Service {
   }
   undoRevisions(input: unknown) {
     this.deps.trust?.policy()
-    if (this.syncing || this.exchanging || this.sending || this.team)
+    if (this.syncing || this.exchanging || this.sending || this.team?.draftsEnabled)
       throw Error('Only idle local drafts can be restored.')
     const rows = z
       .array(z.strictObject({ id: z.string(), version: z.number().int() }))
@@ -1882,7 +2003,7 @@ export class Service {
     return this.rememberRevision(prior, t)
   }
   private rememberRevision(prior: Item, t: Item) {
-    if (!this.team && !prior.team && !t.team) {
+    if (!this.team?.draftsEnabled && !prior.team && !t.team) {
       if (this.undoable.size >= 100) this.undoable.delete(this.undoable.keys().next().value!)
       this.undoable.set(t.id, { prior, version: t.version })
     }

@@ -69,6 +69,7 @@ export async function runAdmin(args: string[]) {
       allowMobileActions: p.allowMobileActions,
       mobileRelay: p.mobileRelay,
       allowChat: p.allowChat,
+      chatChannels: p.chatChannels,
       allowRemoteControl: p.allowRemoteControl,
       allowCalls: p.allowCalls,
       allowRelay: p.allowRelay,
@@ -128,6 +129,15 @@ export async function runAdmin(args: string[]) {
     } else if (action === 'configure' && params.length === 1) {
       options = { ...options, ...parseSettings(JSON.parse(await read(params[0]))) }
     } else throw Error(usage)
+    if (action === 'approve' || action === 'revoke')
+      options.chatChannels = options.chatChannels
+        ?.map((r) => ({
+          ...r,
+          members: r.members.filter((id) =>
+            options.members.some((m) => m.device.id === id && m.departments.includes(r.scope)),
+          ),
+        }))
+        .filter((r) => r.members.length)
     const signed = await issuePolicy(owner, options, previous)
     if (signed.length > 4000000) throw Error('Policy exceeds desktop size limit.')
     const temp = join(dir, randomUUID() + '.tmp')

@@ -44,6 +44,9 @@ export class Team {
   get mode() {
     return this.channel?.options.mode
   }
+  get draftsEnabled() {
+    return this.channel?.sharing.drafts ?? true
+  }
   get canClaim() {
     return this.mode !== 'mesh' && this.mode !== 'github'
   }
@@ -55,7 +58,7 @@ export class Team {
     )
   }
   scope(t: Pick<Item, 'source' | 'department'>) {
-    return this.mode !== 'github' && this.matches(t)
+    return this.draftsEnabled && this.matches(t)
   }
   key(t: Item): Key {
     if (!this.scope(t)) throw Error('Wrong draft department.')
@@ -70,7 +73,7 @@ export class Team {
     // Re-check the authorizing session after any asynchronous sealing and before transport.
     const transport = (op: Operation) => {
       beforeWrite?.()
-      return this.transport(op)
+      return this.transport(op, beforeWrite)
     }
     if (this.channel) return this.channel.exchange(input, transport, knowledge, company)
     if (!this.url.startsWith('http://127.0.0.1:')) throw Error('Reconnect with an enrolled device.')
@@ -100,22 +103,35 @@ export class Team {
       await this.call({ op: 'save', key, version: 0, body }, true, company, guard)
       return body
     }
-    const rows = z.array(record).parse(await this.call({ op: 'read', keys: [key] }, true, company))
-    if (!rows[0]?.body) throw Error('No matching shared guidance in this key version.')
-    return rows[0].body
+    const value=await this.findKnowledge(name,company)
+    if(!value)throw Error('No matching shared guidance in this key version.')
+    return value
   }
-  private async transport(input: Operation) {
+  async findKnowledge(name:string,company:boolean) {
+    if(!this.channel)throw Error('Secure connection required.')
+    const key={host:this.host,department:this.department,id:name,revision:String(this.channel.policy.epoch)}
+    const rows=z.array(record).parse(await this.call({op:'read',keys:[key]},true,company))
+    if(rows.length>1)throw Error('Conflicting guide records.')
+    return rows[0]?.body
+  }
+  private async bearer() {
+    const login = this.channel?.login
+    return login ? login.client.credential(login.binding, this.host, this.department) : this.token
+  }
+  private async transport(input: Operation, guard?: () => void) {
     const store = this.storage
     if (input.op === 'approve') {
       if (this.mode !== 'cloud' || store) throw Error('Only hosted drafts can be approved.')
     } else if (store) return store.call(input)
     if (this.channel && !this.url.startsWith('https://')) throw Error('Cloud requires HTTPS.')
     const policy = this.channel?.policy
-    const r = await draftRequest(input.op === 'read', () => {
+    const r = await draftRequest(input.op === 'read', async () => {
+      const token = this.channel?.login ? await this.bearer() : this.token
+      if (this.channel?.login) guard?.()
       if (policy !== this.channel?.policy) throw Error('Sync authorization changed.')
       return fetch(this.url + '/v1/drafts', {
         method: 'POST',
-        headers: { Authorization: 'Bearer ' + this.token, 'Content-Type': 'application/json' },
+        headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
         body: JSON.stringify(input),
         redirect: 'error',
         // Allow for a slow TLS handshake. Never automatically replay a write.
@@ -144,9 +160,11 @@ export class Team {
       return peerRequest(this.url, pin ?? '', this.token, '/v1/chat', chatRequest.parse(req))
     if (mode !== 'cloud' || !this.url.startsWith('https://'))
       throw Error('Chat requires a secure team transport.')
+    const token = await this.bearer()
+    if (policy !== channel.policy) throw Error('Sync authorization changed.')
     const response = await fetch(this.url + '/v1/chat', {
       method: 'POST',
-      headers: { Authorization: 'Bearer ' + this.token, 'Content-Type': 'application/json' },
+      headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
       body: JSON.stringify(req),
       redirect: 'error',
       signal: AbortSignal.timeout(12000),
@@ -170,11 +188,23 @@ export class Team {
       await this.storage?.test?.()
       if (this.channel.policy !== p) throw Error('Security policy changed.')
       if (this.mode === 'github') return
+      // A chat-only connection must not request draft or guide records.
+      if (!this.draftsEnabled && !this.channel.sharing.knowledge) {
+        if (p.allowChat === false) throw Error('Chat disabled by your organization.')
+        await this.bearer()
+        if (this.channel.policy !== p) throw Error('Security policy changed.')
+        return
+      }
     }
-    await this.call({
-      op: 'read',
-      keys: [{ host: this.host, department: this.department, id: 'connection-test', revision: 'check' }],
-    })
+    await this.call(
+      {
+        op: 'read',
+        keys: [
+          { host: this.host, department: this.department, id: 'connection-test', revision: 'check' },
+        ],
+      },
+      !this.draftsEnabled,
+    )
   }
   async read(tickets: Item[]): Promise<z.infer<typeof record>[]> {
     try {

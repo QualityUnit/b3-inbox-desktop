@@ -7,10 +7,11 @@ import { once } from 'node:events'
 import { z } from 'zod'
 import { privateAddress } from '../peer/address'
 
-import { Native, relayConfig, type Read, type Run } from './native'
+import { Native, relayConfig, type Read, type Run, type PhoneGate } from './native'
 export interface Mobile {
   pair(): string
   native(relay: boolean): Promise<string>
+  currentCode(): ReturnType<Native['currentCode']>
   direct: boolean
   relay?: string
   status(): { pending?: string; connected: boolean; origin: string; mode?: 'native' | 'relay' }
@@ -44,14 +45,16 @@ export async function startMobileFromEnv(
   run: Run = async () => {
     throw Error()
   },
+  gate?: PhoneGate,
 ): Promise<Mobile | undefined> {
   const path = process.env.B3_MOBILE_CONFIG
   const relay = await relayConfig()
-  const native = new Native(read, run, relay)
+  const native = new Native(read, run, relay, undefined, gate)
   if (!path) {
     if (!relay) return
     let closed = false
     return {
+      currentCode: () => native.currentCode(),
       direct: false,
       relay: relay.relay,
       pair() {
@@ -161,7 +164,12 @@ export async function startMobileFromEnv(
           const path = req.url
           if (!(
             (path === '/drafts' && req.method === 'GET') ||
-            ((path === '/pair' || path === '/action' || path === '/disconnect') && req.method === 'POST')
+            ((path === '/pair' ||
+              path === '/passkey' ||
+              path === '/calls' ||
+              path === '/action' ||
+              path === '/disconnect') &&
+              req.method === 'POST')
           ))
             return send(404)
           let body
@@ -250,6 +258,7 @@ export async function startMobileFromEnv(
   server.listen(Number(url.port || 443), c.address)
   await once(server, 'listening')
   return {
+    currentCode: () => native.currentCode(),
     direct: true,
     relay: relay?.relay,
     native(useRelay) {

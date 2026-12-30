@@ -102,10 +102,22 @@ test(
         setImmediate(() => desktopSocket.emit('open'))
         return desktopSocket as unknown as WebSocket
       },
+      {
+        begin: async () => 'x'.repeat(43),
+        finish: async (request, receipt) => {
+          assert.equal(request, 'x'.repeat(43))
+          assert.equal(receipt, 'y'.repeat(43))
+        },
+      },
     )
     t.after(() => desktop.revoke())
     assert.equal(starts, 0)
-    const qr = parseQR(await desktop.pair())
+    const first = parseQR(await desktop.pair())
+    const now = Date.now()
+    t.mock.method(Date, 'now', () => now + 10001)
+    const qr = parseQR(desktop.currentCode()!.link)
+    assert.equal(first.room, qr.room)
+    assert.notEqual(first.key, qr.key)
     assert.equal(starts, 2)
     assert.equal(qr.relay, hostedRelay)
     assert.equal(qr.room, room)
@@ -125,8 +137,11 @@ test(
     })
     t.after(() => phone.close())
     const {
-      data: { code },
+      data: { code, passkey },
     } = await phone.call('/pair')
+    assert.equal(passkey, 'x'.repeat(43))
+    assert.throws(() => desktop.approve(code))
+    assert.equal((await phone.call('/passkey', { receipt: 'y'.repeat(43) })).status, 200)
     assert.equal(desktop.status()?.pending, code)
     assert.equal((await phone.call('/drafts')).status, 202)
     desktop.approve(code)
@@ -153,3 +168,85 @@ test(
     assert.equal(starts, 2)
   },
 )
+
+test('native QR expires at ten seconds even without a repaint, stops on claim and cannot extend pairing', async (t) => {
+  let now = Date.now()
+  t.mock.method(Date, 'now', () => now)
+  const desktop = new Native(
+    () => ({ accountId: 'demo', items: [] }),
+    async () => {},
+  )
+  t.after(() => desktop.revoke())
+  const token = (link: string) =>
+    JSON.parse(Buffer.from(link.split('#')[1], 'base64url').toString()).token
+  const origin = 'https://127.0.0.1:1234'
+  const first = await desktop.pair(origin)
+  now += 9999
+  assert.equal(desktop.currentCode()?.link, first)
+  now++
+  assert.equal((await desktop.request('/pair', { token: token(first) })).status, 401)
+  const next = desktop.currentCode()!
+  assert.notEqual(next.link, first)
+  assert.equal((await desktop.request('/pair', { token: token(first) })).status, 401)
+  assert.equal((await desktop.request('/pair', { token: token(next.link) })).status, 202)
+  const pending = desktop.status()!.pending!
+  now += 20000
+  assert.equal(desktop.currentCode(), undefined)
+  desktop.approve(pending)
+  assert.equal(desktop.status()?.connected, true)
+  assert.equal(desktop.currentCode(), undefined)
+  await desktop.pair(origin)
+  now += 119000
+  assert.equal(desktop.currentCode()?.expires, now + 1000)
+  now += 1000
+  assert.equal(desktop.currentCode(), undefined)
+  assert.equal(desktop.status(), undefined)
+})
+
+test('phone proof is required before desktop approval and never replaces it', async (t) => {
+  let now = Date.now()
+  t.mock.method(Date, 'now', () => now)
+  const desktop = new Native(
+    () => ({ accountId: 'a', items: [] }),
+    async () => {},
+    undefined,
+    undefined,
+    {
+      begin: async () => 'a'.repeat(43),
+      finish: async (request, receipt) => {
+        assert.equal(request, 'a'.repeat(43))
+        assert.equal(receipt, 'b'.repeat(43))
+      },
+    },
+  )
+  t.after(() => desktop.revoke())
+  async function claim() {
+    const link = await desktop.pair('https://127.0.0.1:1234')
+    const { token } = JSON.parse(Buffer.from(link.split('#')[1], 'base64url').toString())
+    const { data } = await desktop.request('/pair', { token })
+    assert.equal((await desktop.request('/pair', { token })).status, 401)
+    const result = data as { token: string; code: string; passkey: string }
+    assert.equal(result.passkey, 'a'.repeat(43))
+    assert.equal(desktop.status()?.pending, undefined)
+    assert.throws(() => desktop.approve(result.code))
+    assert.equal((await desktop.request('/drafts', {}, result.token)).status, 403)
+    return result
+  }
+  const bad = await claim()
+  assert.equal((await desktop.request('/passkey', { receipt: 'x'.repeat(43) }, bad.token)).status, 403)
+  assert.equal(desktop.status(), undefined)
+  const cancelled = await claim()
+  assert.equal((await desktop.request('/disconnect', {}, cancelled.token)).status, 200)
+  assert.equal(desktop.status(), undefined)
+  assert.throws(() => desktop.approve(cancelled.code))
+  const expired = await claim()
+  now += 120001
+  const verify = (token: string) => desktop.request('/passkey', { receipt: 'b'.repeat(43) }, token)
+  assert.equal((await verify(expired.token)).status, 401)
+  const { token, code } = await claim()
+  assert.equal((await verify(token)).status, 200)
+  assert.equal((await verify(token)).status, 403)
+  assert.equal((await desktop.request('/drafts', {}, token)).status, 202)
+  desktop.approve(code)
+  assert.equal((await desktop.request('/drafts', {}, token)).status, 200)
+})

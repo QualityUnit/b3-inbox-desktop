@@ -19,7 +19,6 @@ mesh.json
 *.token
 
 /artifacts/
-
 # Signing material never belongs in a source checkout.
 *.[pP]12
 *.[pP]fx

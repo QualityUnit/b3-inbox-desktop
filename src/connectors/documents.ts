@@ -252,6 +252,9 @@ export class DocumentImports {
   private timer?: ReturnType<typeof setTimeout>
   discard(key: string) {
     if (this.pending?.key !== key) return
+    this.reset()
+  }
+  reset() {
     this.pending = undefined
     clearTimeout(this.timer)
   }

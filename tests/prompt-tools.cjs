@@ -83,7 +83,48 @@ app.on('browser-window-created', (_, win) =>
       await wait("!!document.querySelector('#side-knowledge .nav')")
       await run("document.querySelector('#side-knowledge .nav').click()")
       await wait("!!document.querySelector('.guideBody h1')")
+      const originalSize = win.getSize()
+      const widthOf = selector => run('document.querySelector('+JSON.stringify(selector)+').offsetWidth')
+      for (const [handle, panel, dx, storage] of [
+        ['.sidebarEdge .panelDivider','aside',42,'layout.sidebar.width'],
+        ['.libraryGrid .rightDivider','.libraryChat',-42,'layout.ask.width']
+      ]) {
+        app.focus({ steal: true })
+        win.focus()
+        wc.focus()
+        await wait("document.hasFocus()")
+        await run('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))')
+        const before = await widthOf(panel)
+        const el = 'document.querySelector('+JSON.stringify(handle)+')'
+        const pt = await run(`(()=>{const r=${el}.getBoundingClientRect();return {x:Math.floor(r.x+r.width/2),y:Math.floor(r.y+r.height/2)}})()`)
+        wc.sendInputEvent({type:'mouseDown',...pt,button:'left',clickCount:1})
+        await delay(65)
+        wc.sendInputEvent({type:'mouseMove',x:pt.x+dx,y:pt.y,button:'left',modifiers:['leftButtonDown']})
+        await delay(80)
+        wc.sendInputEvent({type:'mouseUp',x:pt.x+dx,y:pt.y,button:'left',clickCount:1})
+        await delay(90)
+        assert.equal(await widthOf(panel),before+42,panel+' drag')
+        assert.equal(await run('Number(localStorage.getItem('+JSON.stringify(storage)+'))'),before+42)
+        await run(`${el}.dispatchEvent(new KeyboardEvent('keydown',{key:'End',bubbles:true}))`)
+        await delay(90)
+        const expanded=await widthOf(panel)
+        win.setSize(1020,760)
+        await delay(200)
+        assert.ok(await run("document.querySelector('.libraryGrid').children[0].offsetWidth + document.querySelector('.libraryChat').offsetWidth + 300 <= document.querySelector('.libraryGrid').clientWidth"))
+        win.setSize(...originalSize)
+        await delay(200)
+        assert.equal(await widthOf(panel),expanded)
+        await run(`${el}.dispatchEvent(new MouseEvent('dblclick',{bubbles:true}))`)
+        await delay(80)
+        assert.equal(await widthOf(panel),before)
+      }
+      console.log('Passed: sidebar and Ask AI drag, keyboard, storage, window resizing and reset')
+      app.focus({ steal: true })
+      win.focus()
+      wc.focus()
+      await wait("document.hasFocus()")
       await run("document.querySelector('.guideBody .tiptap').focus()")
+      await wait("document.activeElement?.matches('.tiptap[data-voice][contenteditable=true]')")
       const key = (keyCode, shift = false) => {
         const modifiers = [
           process.platform === 'darwin' ? 'meta' : 'control',
@@ -205,7 +246,25 @@ app.on('browser-window-created', (_, win) =>
       await wait("!!document.querySelector('.guideBar .primary')")
       await run("document.querySelector('.guideBar .primary').click()")
       await wait("!!document.querySelector('.libraryTree button[draggable=true]')")
-      await run("document.querySelector('.libraryTree button').click()")
+      assert.equal(
+        await run("!!document.querySelector('.libraryTree > button, .libraryTree .categoryDrop')"),
+        false,
+      )
+      await run(
+        "document.querySelector('.libraryTree button[draggable=true]').dispatchEvent(new KeyboardEvent('keydown',{key:'F2',bubbles:true}))",
+      )
+      await wait("!!document.querySelector('.libraryTree input')")
+      await run(
+        "document.querySelector('.libraryTree input').dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))",
+      )
+      await wait("!document.querySelector('.libraryTree input')")
+      await run(
+        "document.querySelector('.libraryTree button[draggable=true]').dispatchEvent(new DragEvent('dragstart',{bubbles:true,dataTransfer:new DataTransfer()}))",
+      )
+      await wait("!!document.querySelector('.libraryTree .categoryDrop')")
+      await run(
+        "document.querySelector('.libraryTree .categoryDrop').dispatchEvent(new DragEvent('drop',{bubbles:true,dataTransfer:new DataTransfer()}))",
+      )
       await wait("!!document.querySelector('.libraryTree input')")
       await wc.insertText('Finance')
       await run("document.querySelector('.libraryTree form').requestSubmit()")
@@ -294,4 +353,4 @@ app.on('browser-window-created', (_, win) =>
     }
   }),
 )
-require('../dist/main.cjs')
+require('./start-desktop.cjs')

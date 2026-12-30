@@ -67,7 +67,12 @@ export function frame(
   salt: Uint8Array = crypto.getRandomValues(new Uint8Array(16)),
 ) {
   const bytes = new TextEncoder().encode(JSON.stringify(value))
-  const box = nacl.secretbox(bytes, nonce(direction, count, salt), key)
+  let box: Uint8Array
+  try {
+    box = nacl.secretbox(bytes, nonce(direction, count, salt), key)
+  } finally {
+    bytes.fill(0)
+  }
   const data = new Uint8Array(16 + box.length)
   data.set(salt)
   data.set(box, 16)
@@ -84,11 +89,15 @@ export function unframe(key: Uint8Array, direction: 1 | 2, count: number, raw: s
     key,
   )
   if (!bytes) throw Error('Invalid encrypted message')
-  return JSON.parse(new TextDecoder().decode(bytes))
+  try {
+    return JSON.parse(new TextDecoder().decode(bytes))
+  } finally {
+    bytes.fill(0)
+  }
 }
 const op = z.enum(['chat', 'edit', 'approve', 'send'])
 export type Op = z.infer<typeof op>
-export const pending = z.object({ code: z.string().regex(/^\d{6}$/) })
+export const pending = z.object({ passkey: secret.optional(), code: z.string().regex(/^\d{6}$/) })
 export const pair = pending.extend({ token: secret })
 export const response = z.strictObject({ status: z.number().int().min(100).max(599), data: z.unknown() })
 const draft = z.object({
@@ -100,6 +109,7 @@ const draft = z.object({
 })
 export type Draft = z.infer<typeof draft>
 export const listing = z.object({
+  calling: z.boolean().optional(),
   remaining: z.number().int().positive().max(900000),
   items: z
     .array(draft)

@@ -167,3 +167,57 @@
 .calls:has(video[tabindex='0']) .enlarged {
   height: 58vh;
 }
+
+.calls .sharePermissions.controllingNow {
+  background: #fff0ee;
+  color: #8f201e;
+  border: 2px solid #bc392e;
+  border-radius: 12px;
+  padding: 10px;
+  overflow-wrap: anywhere;
+}
+.calls .callStatus {
+  overflow-wrap: anywhere;
+}
+.meetingForm,
+.meetingNext,
+.meetingCard {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--soft);
+  font-size: 13px;
+}
+.meetingForm label,
+.meetingCard {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.meetingForm input {
+  width: 100%;
+  min-width: 0;
+}
+.meetingForm small,
+.meetingNext span,
+.meetingCard span {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.meetingForm small {
+  width: 100%;
+}
+.calls .meetingForm button[aria-pressed='true'],
+.calls .meetingForm button[type='submit'],
+.calls .meetingNext button {
+  background: var(--teal);
+  color: white;
+}
+.meetingNext button {
+  margin-left: auto;
+}

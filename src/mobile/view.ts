@@ -36,6 +36,7 @@ export class PhoneView {
     policy: ReturnType<Trust['policy']>
     selected: Map<string, { handle: string; version: number }>
     permissions: PhoneAction[]
+    calling: boolean
     busy: boolean
   }
   constructor(private trust: Trust) {}
@@ -48,6 +49,7 @@ export class PhoneView {
     items: Item[],
     selected: Target[],
     permissions: PhoneAction[] = [],
+    calling = false,
   ) {
     this.reset()
     const policy = this.trust.policy()
@@ -55,7 +57,7 @@ export class PhoneView {
     if (
       !account ||
       !Array.isArray(selected) ||
-      selected.length < 1 ||
+      (!calling && selected.length < 1) ||
       selected.length > 10 ||
       new Set(requested).size !== requested.length ||
       (policy &&
@@ -71,6 +73,7 @@ export class PhoneView {
     this.active = {
       account,
       policy,
+      calling,
       selected: grants,
       permissions: requested,
       host: settings.host,
@@ -126,7 +129,7 @@ export class PhoneView {
       ]
     })
     // An AI revision temporarily moves the selected ticket into "preparing".
-    if (!allowed.length && !active.busy) {
+    if (!allowed.length && !active.busy && !active.calling) {
       this.reset()
       return null
     }

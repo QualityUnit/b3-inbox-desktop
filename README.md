@@ -1,6 +1,6 @@
 # b3.inbox
 
-A local-first desktop preview for preparing and reviewing customer replies across accounts. Start with **Try demo inbox** for 16 synthetic conversations and ten prepared drafts. No login or model usage is needed in the demo. Try “shorter”, “warmer” or “add: Please send the URL.” in the draft chat. Sync restores completed samples.
+A local-first desktop app for preparing and reviewing customer replies across accounts. Connect a help desk or mailbox to start. Replies are sent only after human approval.
 
 ## Development
 

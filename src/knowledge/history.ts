@@ -20,7 +20,7 @@ const topics: Record<string, RegExp> = {
   demo: /demo call|book a demo|schedule a demo/i,
 }
 export type Signal = { topic: string; article: string; cases: number }
-type Range = Pick<Settings, 'historyFrom' | 'historyTo'>
+type Range = Pick<Settings, 'historyMonths' | 'historyFrom' | 'historyTo'>
 type Progress = { found: number; processed: number; cases: number; replies: number }
 export type Report = {
   found?: number
@@ -32,10 +32,11 @@ export type Report = {
   monthly?: Record<string, Record<string, number>>
   signals: Signal[]
 }
-export function cutoff(now: Date) {
+export function cutoff(now: Date, months = 24) {
+  if (!Number.isInteger(months) || months < 1 || months > 1200) throw Error('Invalid number of months.')
   const lower = new Date(now)
-  lower.setUTCFullYear(now.getUTCFullYear() - 2)
-  if (lower.getUTCMonth() !== now.getUTCMonth()) lower.setUTCDate(0)
+  lower.setUTCMonth(now.getUTCMonth() - months + 1, 0)
+  lower.setUTCDate(Math.min(now.getUTCDate(), lower.getUTCDate()))
   return lower.toISOString().slice(0, 19) + 'Z'
 }
 export function aggregate(
@@ -49,7 +50,7 @@ export function aggregate(
     ? range.historyFrom + 'T00:00:00Z'
     : range.historyTo
       ? '0001-01-01T00:00:00Z'
-      : cutoff(now)
+      : cutoff(now, range.historyMonths)
   const until =
     range.historyTo && range.historyTo < updated.slice(0, 10) ? range.historyTo + 'T23:59:59Z' : updated
   if (since > until) throw Error('Invalid ticket date range.')
@@ -219,9 +220,13 @@ export class History {
     this.progress = undefined
     this.running = true
     try {
-      const report = await scan(file, { historyFrom: s.historyFrom, historyTo: s.historyTo }, (p) => {
-        this.progress = p
-      })
+      const report = await scan(
+        file,
+        { historyMonths: s.historyMonths, historyFrom: s.historyFrom, historyTo: s.historyTo },
+        (p) => {
+          this.progress = p
+        },
+      )
       this.db.prepare('insert or replace into learning values(1,?)').run(JSON.stringify(report))
       this.report = report
       this.error = ''

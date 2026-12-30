@@ -63,3 +63,16 @@ test('phone consent is confined to approved scopes, selected versions, account a
   await trust.install(admin.signingKey, await issuePolicy(admin, policy, enabled))
   assert.equal(read(), null)
 })
+
+test('calls-only access keeps every draft private and expires on workspace change', () => {
+  const view = new PhoneView(
+    new Trust(new DatabaseSync(':memory:'), { encrypt: (s) => s, decrypt: (s) => s }),
+  )
+  const settings = { mode: 'liveagent', host: 'desk' } as Settings
+  assert.throws(() => view.select('inbox', settings, [], []))
+  view.select('inbox', settings, [], [], [], true)
+  const draft = { id: 'secret', status: 'ready', version: 1, draft: { body: 'private' } } as Item
+  assert.deepEqual(view.read('inbox', settings, [draft]), { accountId: 'inbox', items: [] })
+  assert.equal(view.read('other', settings, []), null)
+  assert.equal(view.read('inbox', settings, []), null)
+})

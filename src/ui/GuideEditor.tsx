@@ -1,14 +1,16 @@
+import { MergeReview } from './MergeReview'
 import { Voice } from './PromptTools'
 import React, { useState, useRef } from 'react'
 import { useEditor, EditorContent } from '@tiptap/react'
 import { Heading2, Bold, Italic, List, ListOrdered, Undo2, Redo2, History, Check, X } from 'lucide-react'
-import type { Guide } from '../types'
+import type { Guide, Settings } from '../types'
 import { guideExtensions } from './guideExtensions'
 
-export type GuideDrafts = Map<string, { body: string; version: string }>
+export type GuideDrafts = Map<string, { body: string; version: string; base?: string }>
 export default function GuideEditor({
   guide,
   account,
+  provider,
   drafts,
   saved,
   advanced,
@@ -17,6 +19,7 @@ export default function GuideEditor({
 }: {
   guide: Guide
   account: string
+  provider?: Settings['provider']
   drafts: GuideDrafts
   saved: (g: Guide) => void
   advanced?: () => void
@@ -29,6 +32,7 @@ export default function GuideEditor({
   const [busy, lock] = useState(false)
   const [error, warn] = useState('')
   const original = useRef('')
+  const [other, conflict] = useState<Guide>()
   const editor = useEditor({
     editable: !readOnly,
     extensions: guideExtensions(),
@@ -53,7 +57,11 @@ export default function GuideEditor({
         drafts.delete(guide.id)
         mark(false)
       } else {
-        drafts.set(guide.id, { body, version: initial?.version ?? guide.version })
+        drafts.set(guide.id, {
+          body,
+          version: initial?.version ?? guide.version,
+          base: initial?.base ?? guide.body,
+        })
         mark(true)
       }
     },
@@ -70,7 +78,7 @@ export default function GuideEditor({
   ] as const
   async function save() {
     const pending = drafts.get(guide.id)
-    if (readOnly || !pending || busy || !editor) return
+    if (readOnly || !pending || busy || !editor || other) return
     lock(true)
     warn('')
     editor.setEditable(false, false)
@@ -83,6 +91,13 @@ export default function GuideEditor({
         saved(result)
       }
     } catch (e) {
+      if (provider && !personalSave && String(e).includes('This guide changed.')) {
+        const latest = await window.inbox.guide(account, guide.id).catch(() => undefined)
+        if (latest && latest.version !== pending.version) {
+          conflict(latest)
+          return
+        }
+      }
       warn(String(e).split('Error: ').pop() || 'Could not save guide.')
       if (!editor.isDestroyed) editor.setEditable(true, false)
     } finally {
@@ -119,7 +134,16 @@ export default function GuideEditor({
           </span>
         )}
         {!readOnly && <Voice field="guide content" disabled={busy} />}
-        {dirty && !readOnly ? (
+        {other ? (
+          <button
+            onClick={() => {
+              conflict(undefined)
+              editor.setEditable(true, false)
+            }}
+          >
+            Keep editing
+          </button>
+        ) : dirty && !readOnly ? (
           <>
             <button className="primary" title="Save to local knowledge" disabled={busy} onClick={save}>
               <Check size={14} />
@@ -151,6 +175,22 @@ export default function GuideEditor({
           )
         )}
       </div>
+      {other && provider && (
+        <MergeReview
+          key={other.version + provider}
+          account={account}
+          provider={provider}
+          base={drafts.get(guide.id)?.base ?? guide.body}
+          local={drafts.get(guide.id)?.body ?? guide.body}
+          remote={other.body}
+          disabled={busy}
+          accept={(text) => {
+            if (text === other.body) drafts.delete(guide.id)
+            else drafts.set(guide.id, { version: other.version, body: text, base: other.body })
+            saved(other)
+          }}
+        />
+      )}
       {error && (
         <p role="alert" className="error">
           {error}

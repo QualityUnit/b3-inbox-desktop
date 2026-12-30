@@ -1,3 +1,4 @@
+import { cloudSync, type Binding, type Organizations } from '../core/organizations'
 import { decodeProtectedHeader } from 'jose'
 import { checkAuthor, protectProposal, readProposal, opaque, open, seal } from '../security'
 import { type Options, type Trust } from './trust'
@@ -13,9 +14,30 @@ export class Channel {
     readonly url: string,
     readonly host: string,
     readonly department: string,
+    readonly login?: { binding: Binding; client: Organizations },
   ) {}
   get policy() {
-    return this.trust.authorize(this.options.mode, this.url, this.options.pin)
+    const policy = this.trust.authorize(this.options.mode, this.url, this.options.pin)
+    if (this.login) {
+      const { binding, client } = this.login
+      if (
+        this.options.mode !== 'cloud' ||
+        this.url !== cloudSync ||
+        policy.company !== binding.workspace ||
+        !policy.members.some(
+          (m) => m.device.id === this.trust.keys.device.id && m.departments.includes(this.scope),
+        ) ||
+        !client.authorized(binding, this.host, this.department)
+      )
+        throw Error('Sign in and approve this device for the selected organization first.')
+    }
+    return policy
+  }
+  get sharing() {
+    // Older enrolled devices explicitly enabled the original draft and guide connection.
+    const options = this.login?.binding.sharing
+    if (options === undefined) return { drafts: this.options.mode !== 'github', knowledge: true }
+    return { drafts: options?.drafts === true, knowledge: options?.knowledge === true }
   }
   get scope() {
     return JSON.stringify([this.source, this.host, this.department])
@@ -26,6 +48,8 @@ export class Channel {
     knowledge = false,
     company = false,
   ) {
+    if (knowledge ? !this.sharing.knowledge : !this.sharing.drafts)
+      throw Error(knowledge ? 'Knowledge sharing is off.' : 'Draft sharing is off.')
     if (input.op === 'approve' && (knowledge || this.options.mode !== 'cloud'))
       throw Error('Approval requires a hosted draft.')
     const policy = this.policy,
@@ -60,8 +84,15 @@ export class Channel {
         first.context,
         reviewer ? await protectProposal(reviewer, input.body) : input.body,
       )
-      wire = { ...input, key: first.key, body: 'b3.' + policy.epoch + '.' + value }
-    } else wire = { ...input, key: first.key }
+      wire = {
+        op: 'save',
+        version: input.version,
+        key: first.key,
+        body: 'b3.' + policy.epoch + '.' + value,
+      }
+    } else if (input.op === 'invalidate') wire = { op: input.op, key: first.key }
+    else if ('version' in input) wire = { op: input.op, key: first.key, version: input.version }
+    else wire = { op: input.op, key: first.key, claim: z.string().uuid().parse(input.claim) }
     if (!isSealed(wire) || this.policy !== policy)
       throw Error('Invalid encrypted request or policy changed.')
     const result = await transport(wire)

@@ -53,7 +53,8 @@ test('desktop staging rejects test scripts, stale versions and missing runtime f
     'preload.cjs',
     'index.html',
     'assets/bub.png',
-    ...(mac ? ['attended.node'] : []),
+    'attended.node',
+    ...(process.platform==='linux'?['wayland.py']:[]),
     'knowledge/history.cjs',
   ])
     write(join(app, 'dist', name))

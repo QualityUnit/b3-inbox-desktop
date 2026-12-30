@@ -70,6 +70,19 @@ const settings = z.strictObject({
   endpoints: z.array(endpoint).optional(),
   requireTeam: z.boolean().default(false),
   allowChat: z.boolean().optional(),
+  chatChannels: z
+    .array(
+      z.strictObject({
+        scope: field,
+        room: z
+          .string()
+          .regex(/^[a-z0-9][a-z0-9._-]{0,59}$/)
+          .refine((name) => !['direct', 'general'].includes(name) && !name.startsWith('ticket-')),
+        members: z.array(key32).min(1).max(64),
+      }),
+    )
+    .max(250)
+    .optional(),
   allowRemoteControl: z.boolean().optional(),
   allowCalls: z.boolean().optional(),
   allowRelay: z.boolean().optional(),
@@ -169,6 +182,17 @@ function validate(input: z.infer<typeof config>) {
     ) && unique(endpoints.map((e) => e.url)),
     'Invalid endpoint grants.',
   )
+  const rooms = input.chatChannels ?? []
+  assert(unique(rooms.map((r) => JSON.stringify([r.scope, r.room]))), 'Duplicate channel.')
+  for (const room of rooms) {
+    assert(
+      unique(room.members) &&
+        room.members.every((id) =>
+          input.members.some((m) => m.device.id === id && m.departments.includes(room.scope)),
+        ),
+      'Invalid channel membership.',
+    )
+  }
   const ids = new Set<string>()
   const users = new Map<string, string>()
   for (const { device: d, departments, access } of input.members) {
@@ -470,7 +494,7 @@ export async function encryptRoom(p: Policy, department: string, ids: string[], 
   }
   return message.encrypt()
 }
-export async function decryptRoom(keys: DeviceKeys, encrypted: GeneralJWE) {
+export async function decryptRoom(keys: DeviceKeys, encrypted: GeneralJWE, expected: 'b3-private-room-v1' | 'b3-chat-v1' = 'b3-private-room-v1') {
   const recipients = encrypted.recipients.filter((r) => r.header?.kid === keys.device.id)
   if (recipients.length !== 1) return
   const result = await generalDecrypt(
@@ -478,6 +502,6 @@ export async function decryptRoom(keys: DeviceKeys, encrypted: GeneralJWE) {
     secret(keys.encryptionSecret, keys.device.encryptionKey),
     { keyManagementAlgorithms: ['ECDH-ES+A256KW'], contentEncryptionAlgorithms: ['A256GCM'] },
   )
-  assert(result.protectedHeader?.typ === 'b3-private-room-v1', 'Wrong private message type.')
+  assert(result.protectedHeader?.typ === expected, 'Wrong private message type.')
   return Buffer.from(result.plaintext).toString('utf8')
 }

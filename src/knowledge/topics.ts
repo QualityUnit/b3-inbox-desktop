@@ -1,3 +1,4 @@
+import { bundledCore, NumericIndex } from './numeric'
 import { Matrix } from 'ml-matrix'
 import { fit, type Fit } from './vectors'
 export type Example = { id: string; subject: string; text: string; group: string }
@@ -8,6 +9,7 @@ const stop = new Set(
     ' ',
   ),
 )
+const rustBatch = 4096
 export function clusters(input: Example[], calculate: Fit = fit): Cluster[] {
   // Combine strong concepts and existing agent labels with latent semantic analysis of the remainder.
   const groups = new Map<string, Cluster>()
@@ -49,22 +51,7 @@ export function clusters(input: Example[], calculate: Fit = fit): Cluster[] {
     )
     const k = Math.min(24, Math.max(3, Math.ceil(Math.sqrt(vocab.length) * 2)))
     const vectors = calculate('topics', matrix, k)
-    const centers: { v: number[]; rows: number[] }[] = []
-    for (let i = 0; i < other.length; i++) {
-      const v = vectors[i]
-      if (Math.hypot(...v) < 0.8) continue
-      let best = -1,
-        score = 0.67
-      for (let j = 0; j < centers.length; j++) {
-        const n = v.reduce((s, x, k) => s + x * centers[j].v[k], 0)
-        if (n > score) {
-          best = j
-          score = n
-        }
-      }
-      if (best >= 0) centers[best].rows.push(i)
-      else if (centers.length < 200) centers.push({ v, rows: [i] })
-    }
+    const centers = assignCenters(vectors, vectors.length >= rustBatch ? bundledCore() : undefined)
     for (const c of centers) {
       if (c.rows.length < 2) continue
       const terms = vocab
@@ -85,4 +72,33 @@ export function clusters(input: Example[], calculate: Fit = fit): Cluster[] {
   }
   for (const id of pending) add('Ungrouped', id)
   return [...groups.values()].sort((a, b) => b.ids.length - a.ids.length)
+}
+
+export function assignCenters(vectors: number[][], core?: WebAssembly.Module) {
+  const centers: { v: number[]; rows: number[] }[] = []
+  if (core && vectors.length >= rustBatch && vectors.length * (vectors[0]?.length ?? 0) <= 8000000) {
+    const labels = new NumericIndex(core).cluster(vectors)
+    labels.forEach((id, i) => {
+      if (id === 0) return
+      if (id > centers.length) centers.push({ v: vectors[i], rows: [] })
+      centers[id - 1].rows.push(i)
+    })
+    return centers
+  }
+  for (let i = 0; i < vectors.length; i++) {
+    const v = vectors[i]
+    if (Math.hypot(...v) < 0.8) continue
+    let best = -1,
+      score = 0.67
+    for (let j = 0; j < centers.length; j++) {
+      const n = v.reduce((s, x, k) => s + x * centers[j].v[k], 0)
+      if (n > score) {
+        best = j
+        score = n
+      }
+    }
+    if (best >= 0) centers[best].rows.push(i)
+    else if (centers.length < 200) centers.push({ v, rows: [i] })
+  }
+  return centers
 }

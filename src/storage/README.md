@@ -2,6 +2,16 @@
 
 Every desktop account uses encrypted SQLite by default, including free and offline accounts. Local storage settings also let you move tickets, drafts and guides into individual encrypted files in the account’s `.sqlite.payloads` directory. SQLite retains metadata, search indexes, history statistics and audit records. Migration may require space for both copies.
 
+## Personal and organization workspaces
+
+The sidebar picker shows the active workspace, project and helpdesk account. When you use Personal while signed in, the separate “Signed in” line identifies your organization. Signing in alone leaves personal projects in Personal.
+
+To move a project, sign in with desktop access, select the destination organization and choose **Move personal projects…** in the picker. Select one or more projects and confirm the destination. Each project moves with all its accounts. Disconnect existing team sharing first. A project cannot use a knowledge folder that overlaps another workspace’s folder.
+
+The move updates the encrypted profile catalog on this computer. Account databases stay in place. External Markdown files keep their existing paths and filesystem permissions. The move itself uploads no tickets, guides or credentials and grants no other member access. To collaborate, configure helpdesk and department access, approve the device and choose whether to share drafts or knowledge. Private guides stay local.
+
+Use a workspace-aware version of the desktop app for this profile. Earlier versions cannot enforce the workspace boundaries.
+
 ## Automatic cleanup
 
 In Settings → Local storage choose how many inactive calendar months to keep completed tickets. The default is **Never**. After saving, at startup and once a day while the account is active, b3.inbox checks the current account and department when idle. Only sent or resolved tickets qualify. The most recent helpdesk update, local change or audit event determines age. Tickets without a usable helpdesk timestamp remain available.

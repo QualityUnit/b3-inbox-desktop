@@ -42,6 +42,8 @@ function Thinking({ start, provider }: { start: number; provider: string }) {
   )
 }
 export function Library({
+  initialSources,
+  sourcesOpened,
   openPrivate,
   state,
   query,
@@ -52,6 +54,8 @@ export function Library({
   drafts,
   discussion,
 }: {
+  initialSources: boolean
+  sourcesOpened: () => void
   openPrivate: () => void
   state: Snapshot
   query: string
@@ -66,7 +70,10 @@ export function Library({
   const [docs, list] = useState<Doc[]>([])
   const [selected, select] = useState(() => drafts.keys().next().value || '')
   const [guide, read] = useState<Guide>()
-  const [tab, view] = useState<'library' | 'sources'>('library')
+  const [tab, view] = useState<'library' | 'sources'>(initialSources ? 'sources' : 'library')
+  useEffect(() => {
+    if (initialSources) sourcesOpened()
+  }, [initialSources])
   const [chat, toggle] = useState(true)
   const [attached, attach] = useState(false)
   const { question, turns, request, change, file } = discussion
@@ -285,7 +292,7 @@ export function Library({
         <div className="reader" key={guide?.id}>
           {guide ? (
             <React.Suspense fallback={<p>Opening guide…</p>}>
-              <GuideEditor
+              <GuideEditor provider={state.settings.provider}
                 key={guide.id + guide.version + editorKey + String(rights?.canEdit)}
                 readOnly={!rights?.canEdit}
                 guide={guide}

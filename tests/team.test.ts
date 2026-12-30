@@ -205,3 +205,44 @@ test('personal drafting works before opt-in and after losing team access and dis
   assert.equal(state.items[0].draft?.body, 'Private 2')
   assert.equal(state.items[0].team, undefined)
 })
+
+test('switching away and back discards a late helpdesk result from the prior workspace session', async (t) => {
+  const db = new DatabaseSync(':memory:')
+  t.after(() => db.close())
+  let release!: () => void, started!: () => void
+  const arrived = new Promise<void>((resolve) => {
+    started = resolve
+  })
+  const pause = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  const s = new Service(db, {
+    encrypt: (v) => v,
+    decrypt: (v) => v,
+    connect: () => ({
+      async testConnection() {},
+      async list() {
+        started()
+        await pause
+        return [{ ...ticket }]
+      },
+      async act() {},
+    }),
+    async generate() {
+      throw Error('No AI expected')
+    },
+  })
+  s.configure(
+    { ...s.settings, host, mode: 'liveagent', provider: 'codex', key: 'test', autoDraft: false },
+    true,
+  )
+  const pending = s.sync()
+  await arrived
+  s.setActive(false)
+  s.setActive(true)
+  release()
+  await pending
+  assert.equal((await s.snapshot()).items.length, 0)
+  await s.sync()
+  assert.equal((await s.snapshot()).items.length, 1)
+})

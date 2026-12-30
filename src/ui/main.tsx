@@ -1,3 +1,8 @@
+import { SidebarDivider } from './PanelDivider'
+import {MergeReview} from './MergeReview'
+import {syncStatus} from './SyncStatus'
+import { PrivacyGate } from './PrivacyGate'
+import { DesktopLock, OrganizationProvider } from './Organization'
 import { ProjectPicker, type ProjectAction } from './ProjectPicker'
 import { ViewChat, DialogAsk, type Context as ViewContext } from './ViewChat'
 import { PrivateLibrary } from './PrivateLibrary'
@@ -9,8 +14,8 @@ import type { GuideDrafts } from './GuideEditor'
 import { AgentBar } from './AgentBar'
 import { Library } from './Library'
 import { Sidebar } from './Sidebar'
-import { ActionBar, TicketActions } from './TicketActions'
-import { available, type ActionName } from '../core/ticketActions'
+import { ActionBar, SupportInvitation, TicketActions } from './TicketActions'
+import { type ActionName } from '../core/ticketActions'
 import { DepartmentField } from './DepartmentField'
 import { departmentName, findDepartment } from '../core/departments'
 import { ticketLink } from '../core/ticketLink'
@@ -79,10 +84,11 @@ import {
   credentialError,
 } from './desks'
 import { DeskFields, SourceOptions } from './DeskFields'
-import { DraftPrivacy, TeamSettings } from './Team'
+import { DraftPrivacy } from './Team'
+import { SharingHome } from './SharingHome'
 import { agentName, providers } from './providers'
 import { Usage } from './Usage'
-import { PhoneIndicator } from './Mobile'
+import { Mobile, PhoneIndicator } from './Mobile'
 import { Skills } from './Skills'
 import { Wizard } from './Wizard'
 
@@ -252,6 +258,9 @@ function Preferences({
       ? { autoDraft: true }
       : {}),
   })
+  const [voice,setVoice]=useState(()=>localStorage.getItem('b3.voice')||'os')
+  const [languages,available]=useState<('en'|'sk')[]>([])
+  useEffect(()=>{void api.speechLanguages?.().then(available).catch(()=>{})},[])
   const [paths, setPaths] = useState(() => agentPaths(snapshot, s))
   const agent = agentName[s.provider]
   const [mcpToken, setMcpToken] = useState('')
@@ -287,6 +296,7 @@ function Preferences({
   const today = new Date().toISOString().slice(0, 10)
   const resetsDrafts =
     s.indexPrimary !== snapshot.settings.indexPrimary ||
+    s.historyMonths !== snapshot.settings.historyMonths ||
     s.historyFrom !== snapshot.settings.historyFrom ||
     s.historyTo !== snapshot.settings.historyTo ||
     JSON.stringify(s.guideTypes) !== JSON.stringify(snapshot.settings.guideTypes) ||
@@ -317,6 +327,8 @@ function Preferences({
         onSubmit={(e) => {
           e.preventDefault()
           if (busy || connecting || invalidGroup || credentialMissing) return
+          if(voice==='os')localStorage.removeItem('b3.voice')
+          else if(languages.some(l=>l===voice))localStorage.setItem('b3.voice',voice)
           save({
             ...s,
             ...(s.mode === 'liveagent' ? { mcpToken } : {}),
@@ -335,7 +347,7 @@ function Preferences({
           <label>
             Connection
             <select value={s.mode} disabled>
-              <option value="demo">Demo · local sample tickets</option>
+              {!live && <option value="demo">Offline</option>}
               <SourceOptions />
             </select>
           </label>
@@ -603,6 +615,15 @@ function Preferences({
               </p>
             </>
           )}
+          {(languages.length>0||voice!=='os')&&(
+            <div className="dictationChoice">
+              <strong>Dictation on this computer</strong>
+              <div role="group" aria-label="Dictation on this computer">
+                {(['os',...languages] as const).map(l=><button type="button" aria-pressed={voice===l} key={l} onClick={()=>setVoice(l)}>{l==='os'?'System':l==='en'?'English':'Slovak'}</button>)}
+              </div>
+              {voice!=='os'&&<small>{languages.some(l=>l===voice)?'TinyASR · Live transcription on this device':'Unavailable. Select System to restore dictation.'}</small>}
+            </div>
+          )}
           {snapshot.accountId && <LocalStorageChoice key={snapshot.accountId} snapshot={snapshot} />}
           {snapshot.accountId && live && (
             <>
@@ -735,59 +756,31 @@ function Preferences({
                   checked={!!s.learnHistory}
                   onChange={(e) => set({ ...s, learnHistory: e.target.checked })}
                 />
-                Learn from this account’s historical archive
+                Use past replies to rank knowledge guides
               </label>
-              <p>
-                Confirm that state/scan.sqlite in the primary knowledge folder belongs to {s.host}. Only
-                eligible human replies help rank current guides. Message bodies stay out of prompts.
-              </p>
+              <p>Use only the archive for {s.host}. This step keeps past messages out of AI prompts.</p>
               {s.learnHistory && (
-                <>
+                <div className="learningRange">
                   <div className="line">
-                    <label>
-                      Created from (UTC)
-                      <input
-                        type="date"
-                        max={s.historyTo || today}
-                        value={s.historyFrom || ''}
-                        onChange={(e) => set({ ...s, historyFrom: e.target.value || undefined })}
-                      />
-                    </label>
-                    <label>
-                      Through (UTC)
-                      <input
-                        type="date"
-                        min={s.historyFrom}
-                        max={today}
-                        value={s.historyTo || ''}
-                        onChange={(e) => set({ ...s, historyTo: e.target.value || undefined })}
-                      />
-                    </label>
+                    <button type="button" aria-pressed={!s.historyFrom&&!s.historyTo}
+                      onClick={()=>set({...s,historyFrom:undefined,historyTo:undefined})}>Rolling period</button>
+                    <button type="button" aria-pressed={!!(s.historyFrom||s.historyTo)&&s.historyFrom!=='0001-01-01'}
+                      onClick={()=>set({...s,historyMonths:s.historyMonths||undefined,historyFrom:s.historyFrom==='0001-01-01'?undefined:s.historyFrom,historyTo:s.historyTo||today})}>Custom dates</button>
+                    <button type="button" aria-pressed={s.historyFrom==='0001-01-01'}
+                      onClick={()=>set({...s,historyMonths:s.historyMonths||undefined,historyFrom:'0001-01-01',historyTo:undefined})}>All history</button>
                   </div>
-                  <p>
-                    {!s.historyFrom && !s.historyTo
-                      ? 'Rolling last 24 months.'
-                      : (s.historyFrom || 'First archived ticket') +
-                        ' through ' +
-                        (s.historyTo || 'today') +
-                        '.'}{' '}
-                    Both dates are inclusive. This filters ticket creation, not when replies were sent.
-                  </p>
-                  <div className="line">
-                    <button
-                      type="button"
-                      onClick={() => set({ ...s, historyFrom: undefined, historyTo: undefined })}
-                    >
-                      Last 24 months
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => set({ ...s, historyFrom: '0001-01-01', historyTo: undefined })}
-                    >
-                      All available dates
-                    </button>
-                  </div>
-                </>
+                  {!s.historyFrom&&!s.historyTo ? <label className="line">Last
+                    <input type="number" aria-label="Months of ticket history" required min={1} max={1200} step={1} value={s.historyMonths===0?'':s.historyMonths??24}
+                    onChange={e=>set({...s,historyMonths:Number(e.target.value)})}/>
+                    {s.historyMonths===1?'month':'months'}
+                  </label> : s.historyFrom!=='0001-01-01' && <div className="line">
+                    <label>From<input type="date" max={s.historyTo||today} value={s.historyFrom||''}
+                      onChange={e=>set({...s,historyFrom:e.target.value||undefined})}/></label>
+                    <label>Through<input type="date" min={s.historyFrom} max={today} value={s.historyTo||''}
+                      onChange={e=>set({...s,historyTo:e.target.value||undefined})}/></label>
+                  </div>}
+                  <p>Based on when tickets were created (UTC).</p>
+                </div>
               )}
             </>
           )}
@@ -823,7 +816,7 @@ function Preferences({
     </Modal>
   )
 }
-type Change = { version: number; body: string }
+type Change = { version: number; body: string; base:string; revision:string }
 type Approval = { accountId: string; tickets: Item[]; action: 'send' | 'resolve'; host: string }
 function IndexProgress({ history: h }: { history: Snapshot['history'] }) {
   const progress = h.progress
@@ -857,7 +850,10 @@ function IndexProgress({ history: h }: { history: Snapshot['history'] }) {
 function App() {
   const [state, setState] = useState<Snapshot>()
   const [setupSync, setSetupSync] = useState(false)
-  const [wizard, manage] = useState<ProjectAction>()
+  const [setup, setSetup] = useState<{ workspace?: string; action: ProjectAction }>()
+  const wizard = setup?.workspace === state?.workspaceId ? setup?.action : undefined
+  const manage = (action?: ProjectAction) =>
+    setSetup(action ? { workspace: state?.workspaceId, action } : undefined)
   const [pollError, pollWarn] = useState('')
   const feed = useRef<{ stamp: string; snapshot: Snapshot } | undefined>(undefined)
   const seq = useRef(0)
@@ -886,11 +882,11 @@ function App() {
       </main>
     )
   return (
-    <>
-      <Find key={state.accountId} />
+    <OrganizationProvider state={state} refresh={refresh}>
+      <Find key={JSON.stringify([state.workspaceId, state.accountId])} />
       {state.projects.length > 0 && (
         <InboxView
-          key={state.projectId + ':' + state.accountId}
+          key={JSON.stringify([state.workspaceId, state.projectId, state.accountId])}
           state={state}
           refresh={refresh}
           manage={manage}
@@ -910,7 +906,7 @@ function App() {
         />
       )}
       {pollError && <div className="toast error">{pollError}</div>}
-    </>
+    </OrganizationProvider>
   )
 }
 function InboxView({
@@ -951,6 +947,7 @@ function InboxView({
   const [files, attach] = useState<Record<string, Attachment>>({})
   const [prompts, prompt] = useState<Record<string, string>>({})
   const [usageOpen, showUsage] = useState(false)
+  const [phoneOpen, showPhone] = useState(false)
   const [teamOpen, showTeam] = useState(false)
   useEffect(() => {
     if (setupSync) {
@@ -962,7 +959,13 @@ function InboxView({
   const [busy, working] = useState(false)
   const guideDrafts = useRef<GuideDrafts>(new Map()).current
   const knowledgeChat = useKnowledgeChat(state)
-  const [page, setPage] = useState<'inbox' | 'knowledge' | 'private' | 'trends' | 'backtest'>('inbox')
+  const [page, changePage] = useState<'inbox' | 'chat' | 'knowledge' | 'private' | 'trends' | 'backtest'>('inbox')
+  const [onCall, setOnCall] = useState(false)
+  const setPage = (next: typeof page) => {
+    if (page === 'chat' && next !== 'chat' && onCall && !window.confirm('Leave the call and stop sharing?')) return
+    if(next !== 'chat') setOnCall(false)
+    changePage(next)
+  }
   const learning = page === 'knowledge' || page === 'private'
   const privateKey = JSON.stringify([
     state.accountId,
@@ -979,6 +982,7 @@ function InboxView({
   const [selection, chooseGuide] = useState<Selection>()
   const [topic, seed] = useState('')
   const [editing, openEditor] = useState(false)
+  const [startSources, setStartSources] = useState(false)
   const [guideQuery, setGuideQuery] = useState('')
   function setLearning(open: boolean, query = '') {
     setGuideQuery(query)
@@ -1018,27 +1022,37 @@ function InboxView({
   const [activity, badge] = useState<{ unread: number; ringing: boolean }>()
   useEffect(() => {
     badge(undefined)
-    if (room || !state.team.url) return
+    if (page === 'chat' || (!state.team.url && !state.workspaceId)) return
     let stopped = false,
       timer: ReturnType<typeof setTimeout> | undefined
     const since = Date.now()
+    let polling=false, pending=false
     const poll = async () => {
+      if(stopped)return
+      if(polling){pending=true;return}
+      pending=false
+      clearTimeout(timer)
+      polling=true
+      let live=false
       try {
         const result = await api.teamActivity(state.accountId, since)
         if (stopped || !result.enabled) return
+        live=!!result.live
         badge(result)
       } catch {
         if (stopped) return
         badge(undefined)
-      }
-      if (!stopped) timer = setTimeout(poll, 15000)
+      }finally{polling=false}
+      if (!stopped) timer = setTimeout(poll, pending ? 50 : live ? 25000 : document.hidden ? 15000 : 5000)
     }
+    const unsubscribe=api.onTeamWake(poll)
     void poll()
     return () => {
+      unsubscribe()
       stopped = true
       clearTimeout(timer)
     }
-  }, [room, state.accountId, state.team.url, state.team.department, state.security?.epoch])
+  }, [page === 'chat', state.workspaceId, state.accountId, state.team.url, state.team.department, state.security?.epoch])
   const [management, setManagement] = useState<{ account: string; t: Item; initial?: ActionName }>()
   const [approval, approve] = useState<Approval>()
   const [error, warn] = useState('')
@@ -1365,6 +1379,8 @@ function InboxView({
   )
   const choose = (list: Item[]) => pick(Object.fromEntries(list.map((t) => [t.id, t.version])))
   const dirty = (t: Item) => edits[t.id] && edits[t.id].body !== t.draft?.body
+  const protectWorkspace = () =>
+    (!onCall || window.confirm('Leave the call and stop sharing?')) && protectEdits()
   const protectEdits = () =>
     (!privateDrafts.size && !guideDrafts.size && !items.some(dirty)) ||
     window.confirm('Continue with unsaved edits? Switching accounts will discard them.')
@@ -1413,7 +1429,7 @@ function InboxView({
             instruction.trim(),
             batch.file,
           )
-          if (!state.team.url && !row.team) revised.push({ id: row.id, version })
+          if (!shareDrafts && !row.team) revised.push({ id: row.id, version })
           pick((prev) => ({ ...prev, [row.id]: version }))
           done++
           setBatch((prev) => prev && { ...prev, done })
@@ -1429,6 +1445,7 @@ function InboxView({
       }
     })
   }
+  const shareDrafts = !!state.team.url && state.team.sharing?.drafts !== false
   const meshBlocked =
     state.team.mode === 'mesh' && targets.some((t) => t.department === state.team.department)
   const pendingReview = targets.some((t) => t.team?.reviewRequired && !t.team.approvedBy)
@@ -1578,15 +1595,23 @@ function InboxView({
             }
           />
           b3.inbox
+          <DesktopLock />
         </div>
         <ProjectPicker
           state={state}
           disabled={busy}
+          guard={protectWorkspace}
+          security={() => showTeam(true)}
+          switchAccount={async (project, account) => {
+            if (!protectWorkspace()) return
+            await api.switchAccount(project, account)
+            await refresh()
+          }}
           select={(projectId, accountId) => {
-            if (protectEdits()) void run(() => api.switchAccount(projectId, accountId))
+            if (protectWorkspace()) void run(() => api.switchAccount(projectId, accountId))
           }}
           manage={(action) => {
-            if (protectEdits()) manage(action)
+            if (protectWorkspace()) manage(action)
           }}
         />
         <Sidebar
@@ -1682,7 +1707,7 @@ function InboxView({
               content: (
                 <>
                   {' '}
-                  <button className="nav" onClick={() => openRoom({ account: state.accountId })}>
+                  <button className={page === 'chat' ? 'nav on' : 'nav'} aria-current={page === 'chat' ? 'page' : undefined} onClick={() => { if(page !== 'chat'){ openRoom({ account: state.accountId });setPage('chat') } }}>
                     <MessagesSquare />
                     Team chat
                     {activity?.ringing ? (
@@ -1691,11 +1716,11 @@ function InboxView({
                       <small className="pill ready">{activity.unread}</small>
                     ) : null}
                   </button>
-                  <PhoneIndicator open={() => showTeam(true)} />
+                  <PhoneIndicator open={() => showPhone(true)} />
                   <button className="nav" disabled={busy} onClick={() => showTeam(true)}>
                     <Users />
-                    Security & sync
-                    <small>{state.team.error ? 'Offline' : state.team.url ? 'On' : 'Off'}</small>
+                    {state.workspaceId ? (state.team.url?'Project sharing':'Share with team') : 'Security & sync'}
+                    {(!state.workspaceId||state.team.url)&&<small className="truncate" title={syncStatus(state)}>{state.team.checkedAt&&!state.team.error&&!state.team.checking?'Checked':syncStatus(state)}</small>}
                   </button>
                 </>
               ),
@@ -1715,6 +1740,7 @@ function InboxView({
           }}
         />
       </aside>
+      <SidebarDivider />
       <section hidden={!inInbox} className="list">
         <header>
           <h2>{queue === 1 ? 'Ready for review' : queues[queue][0]}</h2>
@@ -1773,7 +1799,7 @@ function InboxView({
             </button>
           )}
         </div>
-        {!!undo.length && !state.team.url && restorable && undo.every((u) => !edits[u.id]) && (
+        {!!undo.length && !shareDrafts && restorable && undo.every((u) => !edits[u.id]) && (
           <button
             type="button"
             className="link"
@@ -1849,7 +1875,7 @@ function InboxView({
                 <div className="line">
                   <span className={'pill ' + t.status}>{dirty(t) ? 'Edited' : statusLabel(t)}</span>
                   <span className="truncate">
-                    {t.team
+                    {shareDrafts && t.team
                       ? 'Shared · ' + t.team.author
                       : t.draft?.group || (t.summaryOnly ? '' : deptName(t.department))}
                   </span>
@@ -1872,7 +1898,7 @@ function InboxView({
             Direct peers share edits. Connect S3 or a coordinator for shared sending and resolution.
           </div>
         )}
-        {state.team.error && <div className="notice error">Team drafts · {state.team.error}</div>}
+        {state.team.error && <div className="notice error">Team sync · {state.team.error}</div>}
         {state.notice && (
           <div className={state.notice.startsWith('Sync failed') ? 'notice error' : 'syncStatus'}>
             {state.notice}
@@ -1905,31 +1931,30 @@ function InboxView({
                   className="icon"
                   aria-label="Discuss with team"
                   title="Discuss with team"
-                  onClick={() =>
+                  onClick={() => {
+                    setPage('chat')
                     openRoom({
                       account: state.accountId,
                       ticket: { id: ticket.id, subject: ticket.subject },
-                    })
+                    })}
                   }
                 >
                   <MessagesSquare />
                 </button>
               )}
-              {available(ticket).length > 0 && (
-                <ActionBar
-                  ticket={ticket}
-                  usage={state.actionUsage}
-                  disabled={
-                    busy ||
-                    state.syncing ||
-                    !!dirty(ticket) ||
-                    !!selected.length ||
-                    pendingReview ||
-                    meshBlocked
-                  }
-                  open={(initial) => setManagement({ account: state.accountId, t: ticket, initial })}
-                />
-              )}
+              <ActionBar
+                ticket={ticket}
+                usage={state.actionUsage}
+                disabled={
+                  busy ||
+                  state.syncing ||
+                  !!dirty(ticket) ||
+                  !!selected.length ||
+                  pendingReview ||
+                  meshBlocked
+                }
+                open={(initial) => setManagement({ account: state.accountId, t: ticket, initial })}
+              />
               <span className="right">
                 {pos + 1} of {shown.length}
               </span>
@@ -2071,7 +2096,7 @@ function InboxView({
                         {canEdit(ticket) && <Voice field="reply" disabled={busy || !!pending} />}
                         <span className={'pill right ' + ticket.status}>{statusLabel(ticket)}</span>
                       </div>
-                      {ticket.team && canEdit(ticket) && (
+                      {shareDrafts && ticket.team && canEdit(ticket) && (
                         <p className="line">
                           <Users /> Shared · {ticket.team.author} ·{' '}
                           {new Date(ticket.team.updated).toLocaleString()}
@@ -2135,7 +2160,7 @@ function InboxView({
                         </section>
                       ) : null}
                       <textarea
-                        data-voice="reply"
+                        data-voice="reply" data-voice-context={ticket.id}
                         aria-label="Reply draft"
                         rows={6}
                         readOnly={!canEdit(ticket) || busy || !!pending}
@@ -2145,11 +2170,17 @@ function InboxView({
                             ...edits,
                             [ticket.id]: {
                               body: e.target.value,
+                              base: edits[ticket.id]?.base ?? ticket.draft!.body,
+                              revision: edits[ticket.id]?.revision ?? ticket.revision,
                               version: edits[ticket.id]?.version ?? ticket.version,
                             },
                           })
                         }
                       />
+                      {dirty(ticket) && ticket.team && !ticket.team.alternatives?.length && edits[ticket.id].revision===ticket.revision && edits[ticket.id].version!==ticket.version && canEdit(ticket) && (
+                        <MergeReview key={JSON.stringify([state.accountId,ticket.id,ticket.version,state.settings.provider])} account={state.accountId} provider={state.settings.provider} base={edits[ticket.id].base} local={edits[ticket.id].body} remote={ticket.draft.body} disabled={busy} reply
+                          accept={body=>{if(body===ticket.draft!.body)clearEdit(ticket.id);else edit(prev=>({...prev,[ticket.id]:{body,version:ticket.version,base:ticket.draft!.body,revision:ticket.revision}}))}}/>
+                      )}
                       {dirty(ticket) && (
                         <div className="line save">
                           {edits[ticket.id].version !== ticket.version
@@ -2273,7 +2304,7 @@ function InboxView({
                       )
                       if (revised !== undefined) {
                         clearEdit(ticket.id)
-                        if (!state.team.url && !ticket.team)
+                        if (!shareDrafts && !ticket.team)
                           setUndo([{ id: ticket.id, version: revised }])
                         notify('Draft updated. Review before sending.')
                       }
@@ -2291,7 +2322,7 @@ function InboxView({
                   <textarea
                     rows={1}
                     maxLength={8000}
-                    data-voice="ticket question"
+                    data-voice="ticket question" data-voice-context={ticket.id}
                     aria-label="Ask about this ticket or request a draft edit"
                     title="Enter sends to AI · Shift+Enter adds a line"
                     value={agentPrompt}
@@ -2522,9 +2553,21 @@ function InboxView({
           />
         </Modal>
       )}
+      {phoneOpen && (
+        <Modal pose="phone" title="Connect phone" close={() => showPhone(false)}>
+          <div className="scroll prefs">
+            <Mobile key={state.accountId} state={state} standalone />
+          </div>
+        </Modal>
+      )}
       {teamOpen && (
-        <Modal pose="shield" title="Security & sync" close={() => showTeam(false)}>
-          <TeamSettings state={state} refresh={refresh} close={() => showTeam(false)} />
+        <Modal pose="shield" title={state.workspaceId ? (state.team.url?'Project sharing':'Share with team') : 'Security & sync'} close={() => showTeam(false)}>
+          <SharingHome preferred={dept} guard={protectWorkspace}
+            key={JSON.stringify([state.workspaceId,state.accountId,state.team.url])}
+            state={state}
+            refresh={refresh}
+            close={() => showTeam(false)}
+          />
         </Modal>
       )}
       {skillsOpen && <Skills state={state} close={() => showSkills(false)} refresh={refresh} />}
@@ -2558,6 +2601,11 @@ function InboxView({
       {(page === 'trends' || page === 'backtest') && (
         <React.Suspense fallback={<LoaderCircle className="spin" />}>
           <Trends
+            configure={() => settings(true)}
+            sources={() => {
+              setStartSources(true)
+              setLearning(true)
+            }}
             askView={control}
             key={JSON.stringify([state.accountId, dept, page])}
             state={state}
@@ -2635,6 +2683,8 @@ function InboxView({
       )}
       {page === 'knowledge' && (
         <Library
+          initialSources={startSources}
+          sourcesOpened={() => setStartSources(false)}
           openPrivate={() => setPage('private')}
           key={JSON.stringify([state.accountId, s.host, s.department, s.provider, guideQuery])}
           state={state}
@@ -2681,7 +2731,7 @@ function InboxView({
               <p>
                 {s.historyFrom === '0001-01-01' || (!s.historyFrom && s.historyTo)
                   ? 'First available'
-                  : s.historyFrom || 'Last 24 months'}{' '}
+                  : s.historyFrom || ('Last '+(s.historyMonths??24)+(s.historyMonths===1?' month':' months'))}{' '}
                 · through {s.historyTo || 'today'} (UTC)
               </p>
               <IndexProgress history={state.history} />
@@ -2773,15 +2823,18 @@ function InboxView({
           }
         />
       )}
-      {room?.account === state.accountId && (
+      {page === 'chat' && room?.account === state.accountId && (
         <React.Suspense fallback={<p>Opening team chat…</p>}>
-          <TeamChat accountId={state.accountId} ticket={room.ticket} close={() => openRoom(undefined)} />
+          <TeamChat workspaceId={state.workspaceId} accountId={state.accountId} key={JSON.stringify([state.team.url,state.team.department,state.security?.epoch])} ticket={room.ticket} onCall={setOnCall} security={()=>showTeam(true)} close={backToInbox} />
         </React.Suspense>
       )}
       {management && (
         <Modal pose="checklist" title="Ticket actions" close={() => setManagement(undefined)}>
           {!write ? (
-            <p className="prefs">Enable live actions in Settings to change tickets.</p>
+            <div className="ticketOps">
+              <SupportInvitation />
+              <p className="prefs">Enable live actions in Settings to change tickets.</p>
+            </div>
           ) : state.accountId !== management.account ||
             ticket?.id !== management.t.id ||
             ticket.version !== management.t.version ? (
@@ -2874,4 +2927,8 @@ function InboxView({
     </div>
   )
 }
-createRoot(document.getElementById('root')!).render(<App />)
+createRoot(document.getElementById('root')!).render(
+  <PrivacyGate>
+    <App />
+  </PrivacyGate>,
+)

@@ -207,3 +207,25 @@ test('hosted account uses a fixed no-redirect broker only for grants and renewal
   await new Gmail(email, auth.refreshToken).testConnection('')
   assert.deepEqual(grants, ['authorization_code', 'refresh_token'])
 })
+
+test('private Gmail exchanges only with Google, rejects broker refresh tokens locally', async (t) => {
+  const { configurePrivateGmail, hostedGmailId } = await import('../src/connectors/gmail')
+  const local = (client_id: string) =>
+    JSON.stringify({ installed: { client_id, client_secret: 'fixture_only' } })
+  assert.throws(() => configurePrivateGmail(local(hostedGmailId)))
+  configurePrivateGmail(local('customer.apps.googleusercontent.com'))
+  let calls = 0
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    calls++
+    assert.equal(url, 'https://oauth2.googleapis.com/token')
+    assert.equal(init.redirect, 'error')
+    const body = init.body as URLSearchParams
+    assert.equal(body.get('client_secret'), 'fixture_only')
+    assert.equal(body.get('client_id'), 'customer.apps.googleusercontent.com')
+    return Response.json({}, { status: 400 })
+  })
+  await assert.rejects(new Gmail(email, 'b3:google:v1:test').list('Support'), /Reconnect Gmail/)
+  assert.equal(calls, 0)
+  await assert.rejects(new Gmail(email, token).list('Support'))
+  assert.equal(calls, 1)
+})

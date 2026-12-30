@@ -35,4 +35,4 @@ app.on('browser-window-created', (_, win) =>
     }
   }),
 )
-require('../dist/main.cjs')
+require('./start-desktop.cjs')

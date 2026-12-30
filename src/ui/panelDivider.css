@@ -1,0 +1,42 @@
+.shell,
+.libraryGrid,
+.book {
+  position: relative;
+}
+.shell > .sidebarEdge {
+  position: absolute;
+  grid-column: 1/2;
+  inset: 0 0 0 auto;
+  width: 0;
+}
+.panelDivider {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: -4px;
+  width: 9px;
+  z-index: 4;
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+  -webkit-app-region: no-drag;
+  display: grid;
+  place-items: center;
+}
+.panelDivider.rightDivider {
+  grid-column: 3/4;
+  left: -4px;
+  right: auto;
+  padding: 0;
+}
+.panelDivider::before {
+  content: '';
+  width: 3px;
+  height: 40px;
+  border-radius: 4px;
+  background: #b6c4ca;
+}
+.panelDivider:is(:hover, :active, :focus-visible)::before {
+  background: var(--teal);
+  height: 100%;
+}

@@ -1,27 +1,20 @@
 import React, { useState, useRef, useLayoutEffect } from 'react'
-const storage = 'knowledge.shelf.width'
+import { PanelDivider, usePanelWidth } from './PanelDivider'
+
 export function GuideShelf({ children }: { children: React.ReactNode }) {
   const ref = useRef<HTMLDivElement>(null)
-  const [max, limit] = useState(460)
-  const [preferred, size] = useState(() => {
-    try {
-      return Number(localStorage.getItem(storage)) || 270
-    } catch {
-      return 270
-    }
-  })
-  const min = 195
-  const width = Math.min(max, Math.max(min, preferred))
+  const [layout, update] = useState({ width: 1000, book: false, chat: false })
   useLayoutEffect(() => {
     const grid = ref.current!.parentElement!
     const measure = () => {
-      const reserve = grid.classList.contains('book')
-        ? grid.clientWidth * 0.28 + 330
-        : grid.classList.contains('withChat')
-          ? Math.min(440, Math.max(285, grid.clientWidth * 0.3)) + 300
-          : 330
-      limit(Math.max(min, Math.min(560, Math.floor(grid.clientWidth - reserve))))
+      const book = grid.classList.contains('book')
+      update({
+        width: grid.clientWidth,
+        book,
+        chat: book || (grid.classList.contains('withChat') && window.innerWidth > 980),
+      })
     }
+    measure()
     const observer = new ResizeObserver(measure)
     const watch = new MutationObserver(measure)
     watch.observe(grid, { attributes: true, attributeFilter: ['class'] })
@@ -31,49 +24,30 @@ export function GuideShelf({ children }: { children: React.ReactNode }) {
       watch.disconnect()
     }
   }, [])
-  const move = (n: number) => {
-    const value = Math.round(Math.min(max, Math.max(min, n)))
-    size(value)
-    try {
-      localStorage.setItem(storage, String(value))
-    } catch {}
-  }
+  const { width, book, chat } = layout
+  const center = book ? 330 : 300
+  const ai = usePanelWidth(
+    'layout.ask.width',
+    Math.min(440, width * (book ? 0.28 : 0.3)),
+    285,
+    Math.max(285, Math.min(720, width - 195 - center)),
+  )
+  const shelf = usePanelWidth(
+    'knowledge.shelf.width',
+    270,
+    195,
+    Math.max(195, Math.min(560, width - (chat ? ai.width + center : 330))),
+  )
+  useLayoutEffect(() => {
+    ref.current!.parentElement!.style.setProperty('--ask-width', ai.width + 'px')
+  }, [ai.width])
   return (
-    <div ref={ref} className="guideShelf" style={{ width }}>
-      <div className="shelf">{children}</div>
-      <div
-        role="separator"
-        aria-label="Resize knowledge panel"
-        aria-orientation="vertical"
-        aria-valuemin={min}
-        aria-valuemax={max}
-        aria-valuenow={width}
-        tabIndex={0}
-        title="Drag to resize · Double-click to reset"
-        onDoubleClick={() => move(270)}
-        onPointerDown={(e) => {
-          if (e.button === 0) {
-            e.preventDefault()
-            e.currentTarget.setPointerCapture(e.pointerId)
-          }
-        }}
-        onPointerMove={(e) => {
-          if (e.currentTarget.hasPointerCapture(e.pointerId) && ref.current)
-            move(e.clientX - ref.current.getBoundingClientRect().left)
-        }}
-        onKeyDown={(e) => {
-          if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) {
-            e.preventDefault()
-            move(
-              e.key === 'Home'
-                ? min
-                : e.key === 'End'
-                  ? max
-                  : width + (e.key === 'ArrowRight' ? 16 : -16),
-            )
-          }
-        }}
-      />
-    </div>
+    <>
+      <div ref={ref} className="guideShelf" style={{ width: shelf.width }}>
+        <div className="shelf">{children}</div>
+        <PanelDivider label="Resize knowledge panel" panel={shelf} />
+      </div>
+      {chat && <PanelDivider label="Resize Ask AI panel" right panel={ai} />}
+    </>
   )
 }

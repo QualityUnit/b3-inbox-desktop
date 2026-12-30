@@ -35,7 +35,15 @@ export async function relayConfig() {
   return relaySchema.parse(JSON.parse(await readFile(path, 'utf8')))
 }
 
+export type PhoneGate = {
+  calls?: (body: unknown, valid: () => boolean) => Promise<unknown>
+  calling?: () => boolean
+  resetCalls?: () => void
+  begin(): Promise<string | undefined>
+  finish(request: string, receipt: string): Promise<void>
+}
 type Grant = {
+  verifying?: { request: string; code: string }
   account: string
   until: number
   token: string
@@ -43,6 +51,8 @@ type Grant = {
   approved: boolean
   busy: boolean
   relay: boolean
+  qrUntil?: number
+  makeLink?: () => string
   roomUntil?: number
   end?: () => void
 }
@@ -55,8 +65,10 @@ export class Native {
     private run: Run,
     readonly config?: z.infer<typeof relaySchema>,
     private readonly openSocket: OpenSocket = (url, options) => new WebSocket(url, options),
+    private readonly gate?: PhoneGate,
   ) {}
   revoke = () => {
+    this.gate?.resetCalls?.()
     const old = this.grant
     this.grant = undefined
     clearTimeout(this.timer)
@@ -76,8 +88,19 @@ export class Native {
       return {
         connected: g.approved,
         pending: g.pending,
+        verifying: !!g.verifying,
         mode: g.relay ? ('relay' as const) : ('native' as const),
       }
+  }
+  // Only an unclaimed invitation can rotate. The original two-minute deadline never moves.
+  currentCode() {
+    const g = this.current()
+    if (!g?.makeLink || g.pending || g.approved) return
+    if (!g.qrUntil || Date.now() >= g.qrUntil) {
+      g.qrUntil = Math.min(g.until, Date.now() + 10000)
+      g.token = secret()
+    }
+    return { link: g.makeLink(), expires: g.qrUntil }
   }
   approve(code: string) {
     const g = this.current()
@@ -102,7 +125,10 @@ export class Native {
     }
     this.grant = g
     this.timer = setTimeout(this.revoke, 120000).unref()
-    if (origin) return qr({ origin, token: g.token })
+    if (origin) {
+      g.makeLink = () => qr({ origin, token: g.token })
+      return this.currentCode()!.link
+    }
     try {
       if (!this.config) throw Error('Relay unavailable.')
       const { relay, token } = this.config
@@ -126,7 +152,12 @@ export class Native {
             },
           )
           if (this.current() !== g) throw Error('Expired')
-          return qr({ relay, room, key: key.toString('base64url') })
+          // Replace the secret in the existing socket's buffer, without another relay registration.
+          g.makeLink = () => {
+            Buffer.from(g.token, 'base64url').copy(key)
+            return qr({ relay, room, key: g.token })
+          }
+          return this.currentCode()!.link
         } catch (error) {
           if (!(error instanceof RetryRegistration) || attempt > 0) throw error
           await new Promise<void>((done) => setTimeout(done, 350))
@@ -142,7 +173,14 @@ export class Native {
     const g = this.current()
     if (!g || g.relay !== relay) return response(401)
     if (path === '/pair') {
-      if (g.pending || g.approved || (!relay && !equal((body as { token?: unknown })?.token, g.token)))
+      if (
+        !g.makeLink ||
+        !g.qrUntil ||
+        Date.now() >= g.qrUntil ||
+        g.pending ||
+        g.approved ||
+        (!relay && !equal((body as { token?: unknown })?.token, g.token))
+      )
         return response(401)
       const challenge = relay
         ? z
@@ -150,18 +188,72 @@ export class Native {
             .regex(/^[\w-]{22}$/)
             .parse((body as { challenge: string }).challenge)
         : undefined
+      g.makeLink = undefined
       g.token = secret()
-      g.pending = String(randomInt(1000000)).padStart(6, '0')
-      return response(202, { code: g.pending, ...(relay ? { challenge } : { token: g.token }) })
+      const code = String(randomInt(1000000)).padStart(6, '0')
+      let passkey: string | undefined
+      try {
+        passkey = await this.gate?.begin()
+      } catch {
+        if (this.grant === g) this.revoke()
+        return response(403)
+      }
+      if (this.current() !== g) return response(401)
+      if (passkey) g.verifying = { request: passkey, code }
+      else g.pending = code
+      return response(202, {
+        code,
+        ...(passkey ? { passkey } : {}),
+        ...(relay ? { challenge } : { token: g.token }),
+      })
     }
-    if ((!relay && !equal(bearer, g.token)) || (!g.pending && !g.approved)) return response(401)
+    if ((!relay && !equal(bearer, g.token)) || (!g.verifying && !g.pending && !g.approved))
+      return response(401)
     if (path === '/disconnect' && !relay) {
       this.revoke()
       return response(200, { ok: true })
     }
+    if (g.verifying) {
+      if (path !== '/passkey' || g.busy || !this.gate) return response(403)
+      const { request, code } = g.verifying
+      g.busy = true
+      try {
+        const { receipt } = z.strictObject({ receipt: z.string().regex(/^[\w-]{43}$/) }).parse(body)
+        await this.gate.finish(request, receipt)
+      } catch {
+        if (this.grant === g) this.revoke()
+        return response(403)
+      } finally {
+        g.busy = false
+      }
+      if (this.current() !== g) return response(401)
+      g.verifying = undefined
+      g.pending = code
+      return response(200, { verified: true })
+    }
+    if (path === '/passkey') return response(403)
     if (g.pending) return path === '/drafts' ? response(202, { code: g.pending }) : response(403)
     if (g.busy) return response(409)
+    if (path === '/calls') {
+      if (!g.approved || !this.gate?.calls || !this.gate.calling?.()) return response(403)
+      const valid = () =>
+        this.grant === g &&
+        g.approved &&
+        Date.now() < g.until &&
+        !!this.gate?.calling?.() &&
+        this.read()?.accountId === g.account
+      g.busy = true
+      try {
+        const data = await this.gate.calls(body, valid)
+        return valid() ? response(200, data) : response(403)
+      } catch {
+        return response(409)
+      } finally {
+        g.busy = false
+      }
+    }
     if (path === '/drafts') {
+      const flags = this.gate?.calling?.() ? { calling: true } : {}
       const data = this.read()
       if (!data || data.accountId !== g.account) return response(401)
       const items = data.items.map(({ id, version, subject, body, actions }) => ({
@@ -174,13 +266,15 @@ export class Native {
       // This revision travels inside the authenticated envelope. Always reread
       // the selection and its permissions, even when only confirming a match.
       if (relay && this.config?.relay === hostedRelay) {
-        const revision = createHash('sha256').update(JSON.stringify(items)).digest('base64url')
+        const revision = createHash('sha256')
+          .update(JSON.stringify([items, flags]))
+          .digest('base64url')
         const remaining = g.until - Date.now()
         return equal((body as { revision?: unknown })?.revision, revision)
           ? response(200, { remaining, revision, unchanged: true })
-          : response(200, { remaining, revision, items })
+          : response(200, { remaining, revision, items, ...flags })
       }
-      return response(200, { remaining: g.until - Date.now(), items })
+      return response(200, { remaining: g.until - Date.now(), items, ...flags })
     }
     if (path !== '/action') return response(404)
     g.busy = true
@@ -293,16 +387,30 @@ async function register(
         if (bytes.toString('base64url') !== text) throw Error()
         const plain = nacl.secretbox.open(bytes.subarray(16), nonce(1, seq, bytes.subarray(0, 16)), key)
         if (!plain) throw Error()
+        let decoded: unknown
+        try {
+          decoded = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(plain))
+        } finally {
+          plain.fill(0)
+        }
         const { path, body } = z
-          .strictObject({ path: z.enum(['/pair', '/drafts', '/action']), body: z.unknown().optional() })
-          .parse(JSON.parse(Buffer.from(plain).toString()))
+          .strictObject({
+            path: z.enum(['/pair', '/passkey', '/drafts', '/action', '/calls']),
+            body: z.unknown().optional(),
+          })
+          .parse(decoded)
         const result = await request(path, body)
         if (closed) return
         const salt = randomBytes(16)
-        const out = Buffer.concat([
-          salt,
-          nacl.secretbox(Buffer.from(JSON.stringify(result)), nonce(2, seq, salt), key),
-        ]).toString('base64url')
+        const payload = Buffer.from(JSON.stringify(result))
+        let out: string
+        try {
+          out = Buffer.concat([salt, nacl.secretbox(payload, nonce(2, seq, salt), key)]).toString(
+            'base64url',
+          )
+        } finally {
+          payload.fill(0)
+        }
         if (out.length > 2097152) throw Error()
         if (hosted) {
           await transmit(out, seq, randomBytes(16), (fragment) => {

@@ -20,7 +20,8 @@ export function GuideTree({
 }) {
   const [drag, start] = useState(''),
     [over, hover] = useState(''),
-    [creating, create] = useState(false)
+    [moving, setMoving] = useState('')
+  const choices = React.useId()
   const groups = new Map<string, typeof docs>()
   for (const doc of docs) {
     const folder =
@@ -37,34 +38,6 @@ export function GuideTree({
   if (move && docs.length && !groups.has('General')) groups.set('General', [])
   return (
     <div className="libraryTree">
-      {move && id && (
-        <button title="Move selected guide into a category" onClick={() => create(!creating)}>
-          <FolderPlus size={14} />
-          Move to category
-        </button>
-      )}
-      {creating && move && id && (
-        <form
-          onSubmit={(e) => {
-            e.preventDefault()
-            const name = String(new FormData(e.currentTarget).get('folder')).trim()
-            if (name) {
-              move(id, name)
-              create(false)
-            }
-          }}
-        >
-          <input
-            name="folder"
-            aria-label="Category name"
-            placeholder="New or existing category"
-            required
-            autoFocus
-            maxLength={100}
-          />
-          <button>Move</button>
-        </form>
-      )}
       {[...groups]
         .sort(([a], [b]) => Number(a === 'General') - Number(b === 'General'))
         .map(([folder, rows]) => (
@@ -98,13 +71,21 @@ export function GuideTree({
             {rows.map((d) => (
               <button
                 key={d.id}
-                title={d.path}
+                title={move ? d.path + ' · Drag to a category or press F2' : d.path}
+                aria-keyshortcuts={move ? 'F2' : undefined}
+                onKeyDown={(e) => {
+                  if (move && e.key === 'F2') {
+                    e.preventDefault()
+                    setMoving(d.id)
+                  }
+                }}
                 aria-current={d.id === id ? 'page' : undefined}
                 onClick={() => select(d.id)}
                 draggable={!!move}
                 onDragStart={(e) => {
                   e.dataTransfer.effectAllowed = 'move'
                   e.dataTransfer.setData('application/x-b3-guide', 'move')
+                  setMoving('')
                   start(d.id)
                 }}
                 onDragEnd={() => {
@@ -127,6 +108,59 @@ export function GuideTree({
             ))}
           </details>
         ))}
+      {move && drag && (
+        <div
+          className="categoryDrop"
+          onDragOver={(e) => {
+            e.preventDefault()
+            e.dataTransfer.dropEffect = 'move'
+          }}
+          onDrop={(e) => {
+            e.preventDefault()
+            setMoving(drag)
+            start('')
+            hover('')
+          }}
+        >
+          <FolderPlus size={15} /> New category
+        </div>
+      )}
+      {move && moving && docs.some((d) => d.id === moving) && (
+        <form
+          className="categoryDrop"
+          key={moving}
+          onSubmit={(e) => {
+            e.preventDefault()
+            const name = String(new FormData(e.currentTarget).get('folder')).trim()
+            if (name) {
+              move(moving, name)
+              setMoving('')
+            }
+          }}
+        >
+          <input
+            name="folder"
+            aria-label="Category name"
+            placeholder="Category name"
+            autoFocus
+            required
+            maxLength={240}
+            list={choices}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') {
+                e.preventDefault()
+                setMoving('')
+              }
+            }}
+            onBlur={() => setMoving('')}
+          />
+          <datalist id={choices}>
+            {[...groups.keys()].map((folder) => (
+              <option key={folder} value={folder} />
+            ))}
+          </datalist>
+        </form>
+      )}
     </div>
   )
 }

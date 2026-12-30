@@ -1,3 +1,4 @@
+import { agentName } from './providers'
 import { draftCalls } from '../agents/search'
 import { departmentName } from '../core/departments'
 import { useEffect, useRef, useState } from 'react'
@@ -16,11 +17,13 @@ export function Backtest(props: Parameters<typeof EvaluationPanel>[0]) {
 }
 function EvaluationPanel({
   reportRef,
+  configure,
   state,
   items,
   department,
   write,
 }: {
+  configure: () => void
   reportRef?: { current: unknown }
   state: Snapshot
   items: Item[]
@@ -142,7 +145,7 @@ function EvaluationPanel({
           </div>
         </div>
       )}
-      {!results.length && <h3>Can your guides answer past questions?</h3>}
+      {!results.length && <h3>Compare AI drafts with human replies</h3>}
       <details>
         <summary>How scoring works</summary>
         <p>
@@ -170,14 +173,16 @@ function EvaluationPanel({
           <p>
             {kept
               ? 'Questions, human replies and results stay in memory until you forget them or close this window.'
-              : 'Keep a sample to compare after editing knowledge. Only one sample can be kept at a time.'}
+              : 'Keeping this sample replaces any previously kept sample.'}
           </p>
         </>
       )}
       <details open={!results.length || !!changed?.length}>
         <summary>Test setup · {count} selected</summary>
         <div className="line">
-          <strong>{cases.length} available pairs</strong>
+          <strong>
+            {cases.length.toLocaleString()} {cases.length === 1 ? 'available pair' : 'available pairs'}
+          </strong>
           {state.protectedAccount && state.settings.mode !== 'demo' && (
             <button
               type="button"
@@ -209,8 +214,8 @@ function EvaluationPanel({
               Use imported conversations
             </button>
           )}
-          <label>
-            Import JSON{' '}
+          <label className="filePick">
+            Import JSON
             <input
               disabled={busy || kept}
               type="file"
@@ -239,80 +244,103 @@ function EvaluationPanel({
             />
           </label>
         </div>
-        <small>
-          Each entry needs question and answer. Add subject and department when available. Scope ·{' '}
-          {departmentName(state.departmentNames, department) || 'active account'}
-        </small>
         <details>
-          <summary>Inspect sample before running</summary>
-          {cases.slice(0, count).map((c, i) => (
-            <p key={i}>
-              <b>{c.subject}</b> {c.question}
-              <br />
-              {c.answer}
-            </p>
-          ))}
+          <summary>JSON format</summary>
+          <code>
+            {JSON.stringify([
+              { question: 'How do I reset my password?', answer: 'Choose Reset password.' },
+            ])}
+          </code>
+          <p>
+            Optional fields · subject, department. Scope ·{' '}
+            {departmentName(state.departmentNames, department) || 'active account'}
+          </p>
         </details>
-        <div className="line">
-          <button
-            disabled={busy || kept || cases.length < 2}
-            onClick={() => {
-              const pool = [...cases]
-              for (let i = pool.length - 1; i > 0; i--) {
-                const j = Math.floor(Math.random() * (i + 1))
-                ;[pool[i], pool[j]] = [pool[j], pool[i]]
-              }
-              set(pool)
-              draw(true)
-              check(false)
-              add([])
-            }}
-          >
-            Shuffle sample
-          </button>
-          <label>
-            {drawn ? 'Random' : 'First'}{' '}
-            <select
-              disabled={busy || kept}
-              value={limit}
-              onChange={(e) => {
-                size(Number(e.target.value))
-                add([])
+        {!!count && (
+          <details>
+            <summary>Inspect sample before running</summary>
+            {cases.slice(0, count).map((c, i) => (
+              <p key={i}>
+                <b>{c.subject}</b> {c.question}
+                <br />
+                {c.answer}
+              </p>
+            ))}
+          </details>
+        )}
+        {cases.length > 1 && (
+          <div className="line">
+            <button
+              disabled={busy || kept || cases.length < 2}
+              onClick={() => {
+                const pool = [...cases]
+                for (let i = pool.length - 1; i > 0; i--) {
+                  const j = Math.floor(Math.random() * (i + 1))
+                  ;[pool[i], pool[j]] = [pool[j], pool[i]]
+                }
+                set(pool)
+                draw(true)
                 check(false)
+                add([])
               }}
             >
-              {[...new Set([1, 5, 10, 25, 50, 100, limit])].map((n) => (
-                <option key={n}>{n}</option>
-              ))}
-            </select>{' '}
-            cases
-          </label>
-          <button
-            className="primary"
-            disabled={!checked || busy || !count || state.settings.provider === 'demo'}
-            onClick={() => void start()}
-          >
-            Run backtest
-          </button>
-          {!!changed?.length && (
-            <button disabled={!checked || busy} onClick={() => void start(changed)}>
-              Rerun changed cases ({changed.length})
+              Shuffle sample
             </button>
-          )}
-        </div>
+            <label>
+              {drawn ? 'Random' : 'First'}{' '}
+              <select
+                aria-label="Sample size"
+                disabled={busy || kept || cases.length < 2}
+                value={count}
+                onChange={(e) => {
+                  size(Number(e.target.value))
+                  add([])
+                  check(false)
+                }}
+              >
+                {[...new Set([1, 5, 10, 25, 50, 100, count, Math.min(100, cases.length)])]
+                  .filter((n) => n <= cases.length)
+                  .sort((a, b) => a - b)
+                  .map((n) => (
+                    <option key={n}>{n}</option>
+                  ))}
+              </select>{' '}
+              {count === 1 ? 'case' : 'cases'}
+            </label>
+          </div>
+        )}
         {state.settings.provider === 'demo' ? (
-          <p>Connect an AI provider to run the test.</p>
+          <button onClick={configure}>Connect helpdesk &amp; AI</button>
         ) : (
-          <label>
-            <input
-              disabled={busy}
-              type="checkbox"
-              checked={checked}
-              onChange={(e) => check(e.target.checked)}
-            />{' '}
-            I verified these human replies and can send these cases and guides the agent requests to{' '}
-            {state.settings.provider} for up to {count * (draftCalls + 1)} calls.
-          </label>
+          count > 0 && (
+            <label>
+              <input
+                disabled={busy}
+                type="checkbox"
+                checked={checked}
+                onChange={(e) => check(e.target.checked)}
+              />{' '}
+              I verified the replies and authorize sharing {count} {count === 1 ? 'case' : 'cases'} and
+              requested guides with {agentName[state.settings.provider]} · up to{' '}
+              {count * (draftCalls + 1)} calls.
+            </label>
+          )
+        )}
+        {state.settings.provider !== 'demo' && count > 0 && (
+          <div className="line runActions">
+            <button
+              className="primary"
+              disabled={!checked || busy || !count}
+              onClick={() => void start()}
+            >
+              Run backtest
+            </button>
+            {!!changed?.length && (
+              <button disabled={!checked || busy} onClick={() => void start(changed)}>
+                Rerun changed cases ({changed.length})
+              </button>
+            )}
+          </div>
         )}
       </details>
       {error && <p role="alert">{error}</p>}

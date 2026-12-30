@@ -6,7 +6,10 @@ const dir = mkdtempSync(join(require('node:os').tmpdir(), 'b3-control-'))
 app.setPath('userData', dir)
 app.on('quit', () => rmSync(dir, { recursive: true, force: true }))
 const bundle = buildSync({
-  entryPoints: ['src/ui/assistance.ts'],
+  stdin: {
+    contents: "export * from './src/ui/assistance'; export * from './src/ui/videoCodec'",
+    resolveDir: process.cwd(),
+  },
   bundle: true,
   format: 'iife',
   globalName: 'Bridge',
@@ -28,14 +31,24 @@ async function loopback() {
   const ctx = canvas.getContext('2d')
   const video = canvas.captureStream(10)
   const sender = a.addTransceiver(video.getVideoTracks()[0], { direction: 'sendrecv' }).sender
+  const audio = new AudioContext()
+  const tone = audio.createOscillator()
+  const dest = audio.createMediaStreamDestination()
+  tone.connect(dest)
+  tone.start()
+  await audio.resume()
+  a.addTrack(dest.stream.getAudioTracks()[0])
+  await Bridge.preferEfficientVideo(a)
   const pair = [a, b].map((pc) =>
     pc.createDataChannel('b3-attended-1', { negotiated: true, id: 10, ordered: true }),
   )
-  const events = []
+  const events = [],
+    reverse = []
+  let hosting = true
   const local = new Bridge.Assistance(
     pair[0],
     'peer',
-    () => true,
+    () => hosting,
     () => {},
     async (req) => {
       events.push(req.op)
@@ -45,10 +58,11 @@ async function loopback() {
   const remote = new Bridge.Assistance(
     pair[1],
     'local',
-    () => false,
+    () => !hosting,
     () => {},
-    async () => {
-      throw Error('Unexpected native request')
+    async (req) => {
+      reverse.push(req.op)
+      return 'other'
     },
   )
   const negotiate = async (from, to, sdp) => {
@@ -73,6 +87,13 @@ async function loopback() {
     video.getVideoTracks()[0].requestFrame()
   }, 100)
   await wait(() => b.getReceivers()[0].track.muted === false)
+  await wait(() => sink.videoWidth > 0)
+  const audioRx = b.getReceivers().find((r) => r.track.kind === 'audio')
+  await wait(() => audioRx && !audioRx.track.muted)
+  const stats = await sender.getStats()
+  const outbound = [...stats.values()].find((s) => s.type === 'outbound-rtp' && s.kind === 'video')
+  const codec = stats.get(outbound.codecId)?.mimeType
+  if (!codec || !outbound.framesEncoded) throw Error('Missing video frames')
   await local.grant('pointer')
   await wait(() => remote.controlling === 'pointer')
   const start = performance.now()
@@ -83,6 +104,16 @@ async function loopback() {
   await wait(() => !remote.controlling)
   remote.input({ op: 'move', x: 0.2, y: 0.4 })
   if (events.filter((x) => x === 'input').length !== 1) throw Error('Revocation failed')
+  hosting = false
+  await remote.grant('keyboard')
+  await wait(() => local.controlling === 'keyboard')
+  local.input({ op: 'key', key: 'a' })
+  await wait(() => reverse.includes('input'))
+  remote.stop()
+  await wait(() => !local.controlling)
+  tone.stop()
+  dest.stream.getTracks().forEach((t) => t.stop())
+  await audio.close()
   clearInterval(frames)
   local.close()
   remote.close()
@@ -91,6 +122,9 @@ async function loopback() {
   b.close()
   return {
     dtls: true,
+    codec,
+    syntheticAudio: true,
+    reverseGrant: true,
     screen: true,
     dataSaver: true,
     revoke: true,

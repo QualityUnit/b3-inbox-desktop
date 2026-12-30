@@ -9,7 +9,7 @@ import { createRequire } from 'node:module'
 
 // The Electron package exports a path under Node. Exercise the same CJS bundle
 // with stubbed native dialogs and no access to the operating system's devices.
-function fixture() {
+function fixture(displayOnly = false, media?: () => boolean) {
   const dirname = resolve('dist')
   const page = pathToFileURL(join(dirname, 'index.html')).href
   const f = {
@@ -60,7 +60,15 @@ function fixture() {
     },
   }
   const output = {
-    exports: {} as { installMediaPermissions: (window: unknown, allowed: () => boolean) => void },
+    exports: {} as {
+      installMediaPermissions: (
+        window: unknown,
+        allowed: () => boolean,
+        source?: undefined,
+        displayOnly?: boolean,
+        media?: () => boolean,
+      ) => void
+    },
   }
   const require = createRequire(import.meta.url)
   const { code } = transformSync(readFileSync('src/mediaPermissions.ts', 'utf8'), {
@@ -73,7 +81,7 @@ function fixture() {
     setImmediate,
     require: (id: string) => (id === 'electron' ? api : require(id)),
   })
-  output.exports.installMediaPermissions(win, () => f.enabled)
+  output.exports.installMediaPermissions(win, () => f.enabled, undefined, displayOnly, media)
   return {
     f,
     check: () => check(),
@@ -144,4 +152,28 @@ test('sharing requires a local user gesture and explicit source choice without s
   assert.equal(stream?.audio, undefined)
   assert.equal((stream?.video as Electron.DesktopCapturerSource).id, 'window:1')
   assert.equal(f.pickers, 2)
+})
+
+test('support requires separate foreground consent for each device during sharing', async () => {
+  const legacy = fixture(true)
+  legacy.f.consent = 1
+  assert.equal(await legacy.ask(), false)
+  let session = false
+  const { f, ask, share, check } = fixture(true, () => session)
+  f.enabled = false
+  assert.equal(await ask(), false)
+  session = true
+  assert.equal(await share(), null)
+  assert.equal(await ask(), false)
+  f.consent = 1
+  assert.equal(await ask(), true)
+  assert.equal(await ask({ mediaTypes: ['video'] }), true)
+  assert.equal(check(), false)
+  f.focused = false
+  assert.equal(await ask(), false)
+  f.focused = true
+  const pending = ask()
+  session = false
+  assert.equal(await pending, false)
+  assert.equal(f.prompts, 4)
 })

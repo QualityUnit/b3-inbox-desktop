@@ -251,3 +251,18 @@ test('REST pages both queues and keeps loaded history for unchanged tickets', as
   assert.equal(rows.find((t) => t.id === cached.id)?.revision, 'full')
   assert.equal(rows.filter((t) => t.summaryOnly).length, 245)
 })
+
+test('long LiveAgent conversations load beyond ten pages and repeated cursors fail closed', async () => {
+  let n = 0
+  const gateway = new Gateway({
+    callTool: async () => ({
+      structuredContent: { messages: [], nextCursor: ++n === 15 ? null : String(n) },
+    }),
+  } as unknown as Client)
+  await gateway.history(row.id)
+  assert.equal(n, 15)
+  const stuck = new Gateway({
+    callTool: async () => ({ structuredContent: { messages: [], nextCursor: 'same' } }),
+  } as unknown as Client)
+  await assert.rejects(stuck.history(row.id), /whole conversation/)
+})

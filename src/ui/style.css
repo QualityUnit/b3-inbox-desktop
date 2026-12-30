@@ -162,7 +162,7 @@ strong {
 .shell {
   height: 100vh;
   display: grid;
-  grid-template-columns: clamp(194px, 16vw, 258px) clamp(306px, 27vw, 448px) minmax(0, 1fr);
+  grid-template-columns: var(--sidebar-width, clamp(194px, 16vw, 258px)) clamp(306px, 27vw, 448px) minmax(0, 1fr);
 }
 aside,
 .list,
@@ -1009,3 +1009,11 @@ button.icon.jumpEnd:hover {
   min-width: 40px;
   text-align: center;
 }
+.phoneSetup { overflow-wrap: anywhere; }
+.phoneSetup > img, .protection img[alt="Single-use phone pairing code"] {
+  display: block;
+  margin: 12px auto;
+  max-width: 100%;
+  height: auto;
+}
+.phoneSetup > button { margin-top: 12px; }

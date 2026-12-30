@@ -12,7 +12,29 @@ export const hostedGmailId = '948079149091-m8ku8epn6cqvui5n0hv6vn8ger88fq0b.apps
 const endpoint = 'https://auth.b3inbox.com/v1/google/token'
 const marker = 'b3:google:v1:'
 
+// A customer-managed registration never falls back to the hosted broker.
+let localClient: { client_id: string; client_secret: string } | undefined
+export function configurePrivateGmail(raw: string) {
+  try {
+    const { client_id, client_secret } = JSON.parse(raw).installed
+    if (
+      typeof client_id !== 'string' ||
+      !/^[a-zA-Z0-9_-]+[.]apps[.]googleusercontent[.]com$/.test(client_id) ||
+      client_id === hostedGmailId ||
+      typeof client_secret !== 'string' ||
+      !/^[a-zA-Z0-9_-]{8,512}$/.test(client_secret)
+    )
+      throw Error()
+    localClient = { client_id, client_secret }
+    process.env.GMAIL_CLIENT_ID = client_id
+  } catch {
+    throw Error('Invalid organization Gmail desktop registration.')
+  }
+}
 function credentials() {
+  if (localClient) return localClient
+  if (process.env.B3_PRIVATE_GMAIL_FILE !== undefined)
+    throw Error('Organization Gmail registration required.')
   const { GMAIL_CLIENT_ID: client_id } = process.env
   if (!client_id) throw Error('Google sign-in is unavailable in this build of b3.inbox.')
   return { client_id }
@@ -55,7 +77,7 @@ async function exchange(params: Record<string, string>) {
       throw Error('Registration changed. Reconnect Gmail.')
     if (hosted) params = { ...params, refresh_token: params.refresh_token.slice(marker.length) }
   }
-  const form = { client_id, ...params }
+  const form = { ...credentials(), ...params }
   const data = await request<{
     access_token: string
     refresh_token?: string

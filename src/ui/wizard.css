@@ -349,3 +349,112 @@ dialog.ai-wizard[open] {
   outline: 2px solid var(--teal);
   outline-offset: 2px;
 }
+.ai-wizard .w-welcome {
+  text-align: center;
+}
+.ai-wizard .w-welcome > .bub {
+  width: 82px;
+  height: 82px;
+  object-fit: contain;
+  margin-bottom: 12px;
+}
+.ai-wizard .w-welcome > button {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) 18px;
+  gap: 14px;
+  width: 100%;
+  padding: 16px;
+  margin-top: 12px;
+  border-radius: 14px;
+  text-align: left;
+  white-space: normal;
+  height: auto;
+  align-items: center;
+  transition:
+    background 0.15s,
+    border-color 0.15s;
+}
+.ai-wizard .w-welcome > button[data-join] {
+  background: #f1faf8;
+  border-color: #94cfc4;
+}
+.ai-wizard .w-welcome > button:is(:hover, :focus-visible) {
+  background: #e5f6f2;
+  border-color: var(--teal);
+}
+.ai-wizard .w-welcome > button svg:first-child {
+  padding: 9px;
+  width: 40px;
+  height: 40px;
+  background: #def2ed;
+  border-radius: 12px;
+  color: var(--teal);
+}
+.ai-wizard .w-welcome strong {
+  font-size: 15px;
+  display: block;
+  overflow-wrap: anywhere;
+}
+.ai-wizard .w-welcome small {
+  display: block;
+  font-size: 13px;
+  font-weight: 400;
+  color: #516469;
+  margin-top: 4px;
+  line-height: 1.45;
+}
+.ai-wizard .w-top:has(+ .w-stage .w-welcome) .brand > .bub {
+  display: none;
+}
+@media (max-height: 650px) {
+  .ai-wizard .w-welcome > .bub {
+    height: 52px;
+    margin: 0;
+  }
+  .ai-wizard .w-welcome > button {
+    padding: 10px;
+  }
+}
+.ai-wizard .w-spaces {
+  display: grid;
+  gap: 5px;
+  max-height: min(28vh, 235px);
+  overflow: auto;
+  margin: 16px 0;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+.ai-wizard .w-spaces button {
+  display: grid;
+  grid-template-columns: 19px minmax(0, 1fr) 18px;
+  gap: 10px;
+  align-items: center;
+  text-align: left;
+  border: 1px solid transparent;
+  padding: 11px 14px;
+  border-radius: 10px;
+  font-size: 15px;
+}
+.ai-wizard .w-spaces button:hover { background: var(--soft); }
+.ai-wizard .w-spaces [aria-pressed='true'] {
+  background: var(--tint);
+  color: var(--teal);
+  font-weight: 650;
+}
+.ai-wizard .w-spaces svg { width: 18px; height: 18px; }
+.ai-wizard .w-welcome p { overflow-wrap: anywhere; }
+.ai-wizard .w-orgManage { margin-top: 12px; }
+.ai-wizard .w-top .setupScope {
+  color: var(--teal);
+  margin-left: auto;
+  font-size: 13px;
+  max-width: 40vw;
+  font-weight: 600;
+}
+.ai-wizard .w-welcome h1 {
+  overflow-wrap: anywhere;
+}
+
+.ai-wizard:has(> .teamChat) { display:flex; padding:0; }
+.ai-wizard > .teamChat { width:100%;height:100%; }

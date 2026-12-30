@@ -45,29 +45,6 @@
   scrollbar-width: thin;
   padding: 12px 10px;
 }
-.guideShelf > [role='separator'] {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  right: -4px;
-  width: 9px;
-  cursor: col-resize;
-  touch-action: none;
-  z-index: 4;
-  display: grid;
-  place-items: center;
-}
-.guideShelf > [role='separator']::before {
-  content: '';
-  width: 3px;
-  height: 40px;
-  border-radius: 4px;
-  background: #b6c4ca;
-}
-.guideShelf > [role='separator']:is(:hover, :active, :focus-visible)::before {
-  background: var(--teal);
-  height: 100%;
-}
 .guideShelf .guide-finder {
   gap: 6px;
   margin-top: 3px;

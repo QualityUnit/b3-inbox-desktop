@@ -34,6 +34,8 @@ export class Accounts {
   open(id: string) {
     const file = this.path(id)
     const mode = this.mode(id)
+    if (mode !== undefined && !existsSync(file) && !existsSync(file + '.vault/pending'))
+      throw Error('Missing account database.')
     if (mode === 'encrypted' && !existsSync(file + '.vault')) throw Error('Missing account vault.')
     const db = openEncrypted(file, this.security)
     if (mode !== 'encrypted') {

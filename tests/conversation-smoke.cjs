@@ -73,7 +73,7 @@ app.on('browser-window-created', (_, win) =>
  button('Backtest').click()
  await wait(()=>button('Use imported conversations'))
  button('Use imported conversations').click()
- await wait(()=>document.querySelector('.audit').innerText.includes('1 available pairs'))
+ await wait(()=>document.querySelector('.audit').innerText.includes('1 available pair'))
  if(!button('Run backtest').disabled)throw Error('Missing backtest consent')
  await window.inbox.conversations(state.accountId,{op:'clear',confirm:true})
  if((await window.inbox.archiveMap(state.accountId,'cluster')).groups.length!==0 || (await window.inbox.guides(state.accountId)).length!==2)throw Error('Incorrect scope for deletion')
@@ -86,4 +86,4 @@ app.on('browser-window-created', (_, win) =>
     }
   }),
 )
-require('../dist/main.cjs')
+require('./start-desktop.cjs')

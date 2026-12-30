@@ -66,10 +66,10 @@ function setup(t: TestContext) {
       return this.transceivers
     }
     async createOffer() {
-      return { type: 'offer', sdp: 'offer' }
+      return { type: 'offer', sdp: 'v=0\r\n' }
     }
     async createAnswer() {
-      return { type: 'answer', sdp: 'answer' }
+      return { type: 'answer', sdp: 'v=0\r\n' }
     }
     async setLocalDescription(d: RTCSessionDescriptionInit) {
       this.localDescription = d
@@ -115,6 +115,7 @@ function setup(t: TestContext) {
   const options = new Map<string, CallOptions>()
   for (const me of ids) {
     const o: CallOptions = {
+      groupCalls: true,
       me,
       room: 'support',
       peers: ids.filter((id) => id !== me).map((id) => ({ id, name: id })),
@@ -146,6 +147,7 @@ function setup(t: TestContext) {
     assert.fail('Message loop')
   }
   return {
+    rooms,
     a: rooms.get('a')!,
     b: rooms.get('b')!,
     c: rooms.get('c')!,
@@ -266,4 +268,105 @@ test('late media after disposal is immediately stopped and membership removal en
   options.get('a')!.peers = []
   a.checkPeers()
   assert.ok(streams[0].tracks.every((t) => t.stopped))
+})
+test('free and missing entitlements deny group dialing and pickup before media access', async (t) => {
+  const { a, b, view, options, streams, deliver, messages } = setup(t)
+  options.get('a')!.groupCalls = false
+  await a.start(['b', 'c'], true)
+  assert.equal(streams.length, 0)
+  assert.equal(messages.length, 0)
+  options.get('a')!.groupCalls = true
+  delete options.get('b')!.groupCalls
+  await a.start(['b', 'c'], false)
+  await deliver()
+  await b.accept(true)
+  assert.equal(streams.length, 1)
+  assert.notEqual(view.get('b')?.phase, 'incoming')
+  options.get('a')!.groupCalls = false
+  a.checkPeers()
+  assert.equal(view.get('a')?.phase, 'idle')
+  assert.ok(streams[0].tracks.every((t) => t.stopped))
+  await a.start(['b'], false)
+  await deliver()
+  assert.equal(view.get('b')?.phase, 'incoming')
+})
+test('a paid six-device call establishes all fifteen peer pairs without control', async (t) => {
+  const { a, rooms, view, deliver, pcs } = setup(t)
+  const guests = ['b', 'c', 'd', 'e', 'f']
+  await a.start(guests, true)
+  await deliver()
+  for (const id of guests) {
+    await rooms.get(id)!.accept(false)
+    await deliver()
+  }
+  assert.equal(pcs.length, 30)
+  for (const id of ['a', ...guests]) {
+    assert.equal(view.get(id)?.phase, 'live')
+    assert.equal(view.get(id)?.remote.length, 5)
+    assert.equal(view.get(id)?.assistance, undefined)
+  }
+})
+
+test('desktop host and second desktop negotiate with an explicitly joined phone', async (t) => {
+  const { phoneCalls } = await import('../src/mobile/calls')
+  const { encodeSignal, general } = await import('../src/ui/chatRooms')
+  const { a, b, options, view, deliver } = setup(t)
+  const state: import('../src/team/chatTypes').ChatState = {
+    me: 'c',
+    mode: 'cloud',
+    department: 'general',
+    enabled: true,
+    calls: true,
+    groupCalls: true,
+    retention: 7,
+    peers: ['a', 'b'].map((id) => ({ id, name: id, online: true })),
+    messages: [],
+    iceServers: [],
+  }
+  const phone = phoneCalls()
+  for (const from of ['a', 'b']) {
+    const opt = options.get(from)!,
+      original = opt.send
+    opt.room = 'general'
+    opt.send = async (target, payload) => {
+      if (target !== 'c') return original(target, payload)
+      state.messages.push({
+        id: crypto.randomUUID(),
+        room: 'general',
+        members: [from, target],
+        from,
+        target,
+        signal: encodeSignal(payload, general),
+        text: '',
+        at: Date.now(),
+      })
+    }
+  }
+  const run = (input: unknown) =>
+    phone.run(
+      input,
+      () => true,
+      async (m) => {
+        if (m.op === 'send') await (m.target === 'a' ? a : b).receive('c', m.signal!)
+        return state
+      },
+    )
+  await a.start(['b', 'c'], true)
+  await deliver()
+  await b.accept(false)
+  await deliver()
+  const people = await run({ op: 'people' })
+  assert.ok('incoming' in people)
+  const call = people.incoming?.call
+  assert.ok(call)
+  await run({ op: 'accept', peer: 'a', call })
+  await deliver()
+  const joined = await run({ op: 'poll', call })
+  assert.deepEqual(joined?.members, ['a', 'b', 'c'])
+  assert.deepEqual(Object.keys(joined!.offers!).sort(), ['a', 'b'])
+  for (const peer of ['a', 'b']) await run({ op: 'answer', peer, call, sdp: 'v=0\r\n' })
+  for (const peer of ['a', 'b']) assert.equal(view.get(peer)?.phase, 'live')
+  await run({ op: 'leave', call })
+  await deliver()
+  assert.equal(view.get('a')?.remote.length, 1)
 })

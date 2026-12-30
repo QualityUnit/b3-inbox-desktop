@@ -65,6 +65,17 @@ app.on('browser-window-created', (_, win) =>
  if(await scheduled())throw Error('Failed to disable scheduled index')
  await wait(()=>button('Manage sources'))
  button('Manage sources').click()
+ await wait(()=>button('Rolling period'))
+ button('Rolling period').click()
+ await wait(()=>document.querySelector('[aria-label="Months of ticket history"]'))
+ const months=document.querySelector('[aria-label="Months of ticket history"]')
+ Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(months,'7')
+ months.dispatchEvent(new Event('input',{bubbles:true}))
+ button('All history').click()
+ await wait(()=>!document.querySelector('[aria-label="Months of ticket history"]'))
+ button('Rolling period').click()
+ await wait(()=>document.querySelector('[aria-label="Months of ticket history"]')?.value==='7')
+ button('Custom dates').click()
  await wait(()=>document.querySelectorAll('input[type=date]').length===2)
  for(const field of document.querySelectorAll('input[type=date]')){
  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(field,'2020-03-15')
@@ -79,7 +90,7 @@ app.on('browser-window-created', (_, win) =>
  button('Save & reset drafts').click()
  await wait(()=>document.querySelector('.knowledgePage')?.innerText.includes('2 eligible tickets indexed'))
  const s=await window.inbox.snapshot()
- if(s.history.progress.found!==2||s.history.matched!==1||s.indexed!==1||s.settings.liveWrites)throw Error('Incorrect scope')
+ if(s.settings.historyMonths!==7||s.history.progress.found!==2||s.history.matched!==1||s.indexed!==1||s.settings.liveWrites)throw Error('Incorrect scope')
  if(document.querySelector('progress').value!==2)throw Error('Wrong progress')
  await wait(()=>button('Reindex now')?.disabled===false)
  button('Reindex now').click()
@@ -98,7 +109,7 @@ app.on('browser-window-created', (_, win) =>
  const upload=document.querySelector('.audit input[type=file]')
  upload.files=files.files
  upload.dispatchEvent(new Event('change',{bubbles:true}))
- await wait(()=>document.querySelector('.audit').innerText.includes('1 available pairs'))
+ await wait(()=>document.querySelector('.audit').innerText.includes('1 available pair'))
  document.querySelector('.audit input[type=checkbox]').click()
  await wait(()=>button('Run backtest')?.disabled===false)
  button('Run backtest').click()
@@ -180,6 +191,53 @@ app.on('browser-window-created', (_, win) =>
  book('Share & review').click()
  await wait(()=>document.body.innerText.includes('Connect encrypted team'))
  })()`)
+      const wc=win.webContents
+      const snapshot=await wc.executeJavaScript('window.inbox.snapshot()')
+      snapshot.settings.provider='codex'
+      snapshot.team={url:'https://fixture.example',department:'support',error:'',sharing:{knowledge:true,drafts:true}}
+      let stamp=0, mergeCalls=0, published=0
+      const fake=(name,fn)=>{ipcMain.removeHandler('inbox:'+name);ipcMain.handle('inbox:'+name,fn)}
+      fake('poll',()=>({stamp:'merge'+(++stamp),snapshot}))
+      fake('knowledgeAccess',()=>({role:'publisher',reviewers:[]}))
+      fake('guidance',(_e,_id,name,company,body,action)=>{
+        if(name!=='returns'||company)throw Error('Incorrect scope')
+        if(action==='latest:0')return JSON.stringify({edition:1,body:'Original'})
+        if(action==='latest:1')return JSON.stringify({edition:2,body:'Their edit'})
+        if(action==='latest:2')return ''
+        published++
+        throw Error('Unexpected publication')
+      })
+      fake('reviseGuide',(_e,_id,request,provider)=>{
+        const doc=JSON.parse(request.document)
+        if(provider!=='codex'||doc.original!=='Original'||doc.teamChanges!=='Their edit'||doc.myChanges!=='My edit')throw Error('Incorrect merge input')
+        mergeCalls++
+        return {answer:'Combined',proposal:'Reviewed together'}
+      })
+      await wc.executeJavaScript(`(async()=>{
+        const el=s=>document.querySelector('.notebook '+s)
+        const button=t=>[...document.querySelectorAll('.notebook button')].find(x=>x.textContent.includes(t))
+        const wait=async match=>{for(let i=0;i<120;i++){if(match())return;await new Promise(r=>setTimeout(r,60))}throw Error(String(match)+' '+el('.coach').innerText.slice(-250))}
+        await wait(()=>button('Open published guide'))
+        const field=el('input[placeholder="refunds"]')
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(field,'returns')
+        field.dispatchEvent(new Event('input',{bubbles:true}))
+        await wait(()=>!button('Open published guide').disabled)
+        window.confirm=()=>true
+        button('Open published guide').click()
+        await wait(()=>el('.page textarea')?.value==='Original')
+        const area=el('.page textarea')
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(area,'My edit')
+        area.dispatchEvent(new Event('input',{bubbles:true}))
+        await wait(()=>button('Suggest merge'))
+        if(!button('Publish changes').disabled)throw Error('Stale publish enabled')
+        button('Suggest merge').click()
+        await wait(()=>button('Use merge in editor'))
+        if(area.value!=='My edit')throw Error('Suggestion overwrote local text')
+        button('Use merge in editor').click()
+        await wait(()=>area.value==='Reviewed together'&&!button('Publish changes').disabled)
+      })()`)
+      if(mergeCalls!==1||published)throw Error('Unexpected merge or publish')
+      console.log('Passed: conflicting shared edits, AI merge review, no automatic publication')
       console.log(
         'Passed: isolated archive, inclusive date range, guide selection, reindex, trend chart, simulated backtest, Markdown and rich text',
       )
@@ -190,4 +248,4 @@ app.on('browser-window-created', (_, win) =>
     }
   }),
 )
-require('../dist/main.cjs')
+require('./start-desktop.cjs')

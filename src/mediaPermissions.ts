@@ -7,19 +7,21 @@ import { pathToFileURL } from 'node:url'
 export function installMediaPermissions(
   win: BrowserWindow,
   enabled: () => boolean,
-  onSource?: (id: string) => void,
+  onSource?: (id: string, label: string) => void,
+  displayOnly = false,
+  allowCallMedia?: () => boolean,
 ) {
   const owner = win.webContents
   const session = owner.session
   const page = pathToFileURL(join(__dirname, 'index.html')).href
-  const allowed = () => {
+  const allowed = (check = enabled) => {
     try {
       return (
         !win.isDestroyed() &&
         !owner.isDestroyed() &&
         win.isFocused() &&
         owner.getURL() === page &&
-        enabled()
+        check()
       )
     } catch {
       return false
@@ -30,11 +32,12 @@ export function installMediaPermissions(
   session.setPermissionRequestHandler((wc, permission, done, details) => {
     if (
       prompting ||
+      (displayOnly && !allowCallMedia) ||
       permission !== 'media' ||
       wc !== owner ||
       !details.isMainFrame ||
       details.requestingUrl !== page ||
-      !allowed() ||
+      !allowed(allowCallMedia) ||
       !('mediaTypes' in details)
     )
       return done(false)
@@ -48,13 +51,13 @@ export function installMediaPermissions(
       .showMessageBox(win, {
         type: 'question',
         message: 'Use your ' + names + ' for this call?',
-        detail: 'Other participants can receive live media until you stop sharing or leave the call.',
+        detail: 'Other participants can receive live media until you turn it off or leave the call.',
         buttons: ['Cancel', 'Allow this time'],
         cancelId: 0,
         defaultId: 0,
       })
       .then(
-        ({ response }) => response === 1 && allowed(),
+        ({ response }) => response === 1 && allowed(allowCallMedia),
         () => false,
       )
       .then((ok) => {
@@ -81,7 +84,10 @@ export function installMediaPermissions(
       if (!allowed() || !sources.length) return null
       const selected = await new Promise<Electron.DesktopCapturerSource | null>((resolve) => {
         const menu = Menu.buildFromTemplate([
-          { label: 'Share with call participants', enabled: false },
+          {
+            label: displayOnly ? 'Choose a private preview' : 'Share with call participants',
+            enabled: false,
+          },
           { type: 'separator' },
           ...sources.map((source) => ({
             label:
@@ -95,7 +101,11 @@ export function installMediaPermissions(
         menu.popup({ window: win, callback: () => setImmediate(() => resolve(null)) })
       })
       if (!selected || !allowed() || request.frame !== owner.mainFrame) return null
-      onSource?.(selected.id.startsWith('screen:') ? selected.display_id : '')
+      onSource?.(
+        selected.id.startsWith('screen:') ? selected.display_id : '',
+        (selected.id.startsWith('screen:') ? 'Entire screen · ' : 'Window · ') +
+          selected.name.replace(/[\u0000-\u001f\u202a-\u202e\u2066-\u2069]/g, ' ').slice(0, 120),
+      )
       return { video: selected }
     }
     void choose()

@@ -20,7 +20,7 @@ export function organize(state: ChatState, created: Room[], context?: Room) {
   const add = (r: Room) => rooms.set(keyFor(r), { room: r.room, members: r.members })
   add(general)
   if (context) add(context)
-  created.forEach(add)
+  ;(state.channels ?? created).forEach(add)
   for (const p of state.peers) if (p.id !== state.me) add(direct(state.me, p.id))
   for (const m of state.messages) {
     if (added.has(m.id) || m.signal !== undefined || m.target !== undefined) continue

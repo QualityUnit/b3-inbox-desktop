@@ -22,6 +22,7 @@ export function Overlap({
   items: Item[]
   write: (name: string) => void
 }) {
+  const [expanded, expand] = useState(false)
   const [source, status] = useState('')
   const [compact, compactView] = useState(true)
   const [report, set] = useState<Result>(),
@@ -67,6 +68,7 @@ export function Overlap({
   if (!report)
     return <p>{error ? 'Unable to load knowledge history.' : 'Comparing tickets and guides locally…'}</p>
   const { guides, frames } = report
+  if (!frames.length) return <p>No snapshots yet.</p>
   const frame = frames[index],
     tickets = frame.tickets
   const previous = new Map(frames[index - 1]?.tickets.map((t) => [t.id, t]))
@@ -85,6 +87,8 @@ export function Overlap({
     sort === 'Guides' ? r.guides : sort === 'Without source' ? r.tickets - r.matched : r.tickets
   const rows = [...groups.values()].sort((a, b) => score(b) - score(a))
   const before = frames[index - 1]?.tickets
+  const prior = new Map<string, number>()
+  before?.forEach((t) => prior.set(t.label, (prior.get(t.label) ?? 0) + 1))
   const palette = [
     '#189b92',
     '#9362df',
@@ -100,8 +104,7 @@ export function Overlap({
   ].sort()
   const tone = (name: string) =>
     name === 'Ungrouped' ? '#647991' : palette[names.indexOf(name) % palette.length]
-  const difference = (name: string) =>
-    group(name).tickets - (before?.filter((t) => t.label === name).length || 0)
+  const difference = (name: string) => group(name).tickets - (prior.get(name) || 0)
   const rising = before && [...rows].sort((a, b) => difference(b.name) - difference(a.name))[0]
   const highlight = topic ? groups.get(topic) : rising && difference(rising.name) > 0 ? rising : rows[0]
   const insight = highlight
@@ -121,6 +124,7 @@ export function Overlap({
   const shown = (label: string) => !topic || topic === label
   const active = tickets.find((t) => t.id === focus)
 
+  const subjects = new Map(items.map((t) => [t.id, t.subject]))
   const eligible = new Set(tickets.filter((t) => t.label === topic).map((t) => t.id))
   const drafts = items.filter(
     (t) => eligible.has(t.id) && t.draft && ['ready', 'review'].includes(t.status),
@@ -132,6 +136,8 @@ export function Overlap({
         if (reportRef)
           reportRef.current = node
             ? {
+                snapshot: frame.at,
+                selected: topic || undefined,
                 tickets: tickets.length,
                 guides: guides.length,
                 top: rows.slice(0, 20).map((r) => ({ ...r, name: r.name.slice(0, 70) })),
@@ -144,35 +150,36 @@ export function Overlap({
         <h3>
           {tickets.length} open tickets · {guides.length} current guides
         </h3>
-        <span>{tickets.filter((t) => t.matched).length} tickets with a recorded guide</span>
+        <span>{tickets.filter((t) => t.matched).length} with a guide</span>
       </div>
-      <div className="line replay">
-        <button
-          disabled={frames.length < 2}
-          onClick={() => {
-            if (index === frames.length - 1) seek(0)
-            play(!playing)
-          }}
-        >
-          {playing ? 'Pause' : 'Play'}
-        </button>
-        <input
-          aria-label="Snapshot"
-          type="range"
-          min={0}
-          max={frames.length - 1}
-          value={index}
-          disabled={frames.length < 2}
-          onChange={(e) => {
-            play(false)
-            seek(+e.target.value)
-          }}
-        />
-        <span>
-          {new Date(frame.at).toLocaleString()} · {index + 1}/{frames.length}
-        </span>
-      </div>
-      {frames.length === 1 && <p>Playback starts after the next recorded change.</p>}
+      {frames.length > 1 && (
+        <div className="line replay">
+          <button
+            disabled={frames.length < 2}
+            onClick={() => {
+              if (index === frames.length - 1) seek(0)
+              play(!playing)
+            }}
+          >
+            {playing ? 'Pause' : 'Play'}
+          </button>
+          <input
+            aria-label="Snapshot"
+            type="range"
+            min={0}
+            max={frames.length - 1}
+            value={index}
+            disabled={frames.length < 2}
+            onChange={(e) => {
+              play(false)
+              seek(+e.target.value)
+            }}
+          />
+          <span>
+            {new Date(frame.at).toLocaleString()} · {index + 1}/{frames.length}
+          </span>
+        </div>
+      )}
       <div className="atlas">
         <div>
           {compact ? (
@@ -200,7 +207,11 @@ export function Overlap({
                   rx="2"
                   fill="#7150b5"
                   opacity={shown(g.label) ? 1 : 0.12}
-                  onClick={() => filter(g.label)}
+                  onClick={() => {
+                    filter(g.label)
+                    track('')
+                    play(false)
+                  }}
                 >
                   <title>{g.path}</title>
                 </rect>
@@ -237,7 +248,7 @@ export function Overlap({
           )}
           {compact ? (
             <div className="line">
-              <small>Area = open tickets　·　Outer ring = share with a guide</small>
+              <small>Size · open tickets　 Ring · guide coverage</small>
             </div>
           ) : (
             <div className="line">
@@ -264,18 +275,36 @@ export function Overlap({
               <option key={v}>{v}</option>
             ))}
           </select>
-          <button onClick={() => filter('')}>All topics</button>
+          <button
+            aria-pressed={!topic}
+            onClick={() => {
+              filter('')
+              track('')
+            }}
+          >
+            All topics
+          </button>
           <small>Tickets / guides · change</small>
           {rows.map((r) => (
-            <button key={r.name} aria-pressed={topic === r.name} onClick={() => filter(r.name)}>
+            <button
+              key={r.name}
+              aria-pressed={topic === r.name}
+              onClick={() => {
+                filter(topic === r.name ? '' : r.name)
+                track('')
+                play(false)
+              }}
+            >
               {compact && <i style={{ background: tone(r.name) }} />}
-              <span className="truncate">{r.name}</span>
+              <span className="truncate" title={r.name}>
+                {r.name}
+              </span>
               <b>
                 {r.tickets} / {r.guides}{' '}
                 {before && (
                   <small>
                     {new Intl.NumberFormat('en', { signDisplay: 'exceptZero' }).format(
-                      r.tickets - before.filter((t) => t.label === r.name).length,
+                      difference(r.name),
                     )}
                   </small>
                 )}
@@ -301,26 +330,35 @@ export function Overlap({
           <button onClick={() => write(topic)}>Document solution</button>
         </div>
       )}
-      <details>
+      <details onToggle={(e) => expand(e.currentTarget.open)}>
         <summary>Inspect tickets and guides</summary>
-        {guides
-          .filter((g) => shown(g.label))
-          .map((g) => (
-            <p key={g.id}>{g.path}</p>
-          ))}
-        {tickets
-          .filter((t) => shown(t.label))
-          .map((t) => (
-            <button className="example" key={t.id} onClick={() => track(t.id)}>
-              {t.id} · {items.find((i) => i.id === t.id)?.subject || t.label}
-            </button>
-          ))}
+        {expanded && guides.filter((g) => shown(g.label)).map((g) => <p key={g.id}>{g.path}</p>)}
+        {expanded &&
+          tickets
+            .filter((t) => shown(t.label))
+            .map((t) => (
+              <button
+                className="example"
+                key={t.id}
+                onClick={() => {
+                  compactView(false)
+                  play(false)
+                  track(t.id)
+                  document.querySelector('.overlap .atlas')?.scrollIntoView({ block: 'nearest' })
+                }}
+              >
+                {t.id} · {subjects.get(t.id) || t.label}
+              </button>
+            ))}
       </details>
-      <small>
-        Local snapshots of up to 500 open tickets against today’s first 500 guides. A recorded source
-        means a matching guide path was attached, not that the reply was correct. Topic positions are
-        estimates.
-      </small>
+      <details>
+        <summary>About this map</summary>
+        <small>
+          Local snapshots of up to 500 open tickets against today’s first 500 guides. A recorded source
+          means a matching guide path was attached, not that the reply was correct. Topic positions are
+          estimates.
+        </small>
+      </details>
     </div>
   )
 }

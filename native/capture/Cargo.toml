@@ -1,0 +1,9 @@
+[package]
+name = "b3-capture-lab"
+edition = "2024"
+version = "0.1.0"
+license = "AGPL-3.0-only"
+publish = false
+
+[profile.release]
+panic = "abort"

@@ -1,0 +1,17 @@
+[package]
+name = "b3-speech"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+# scripts/tinyasr-setup.mjs checks the pinned source tree before each build.
+tinyasr = { path = "vendor/tinyasr" }
+serde_json = "1"
+sha2 = "0.10"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+strip = true

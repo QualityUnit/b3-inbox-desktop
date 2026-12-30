@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import {
   Ellipsis,
+  MonitorUp,
   MailCheck,
   Undo2,
   Mail,
@@ -78,6 +79,27 @@ const prompts: Partial<Record<ActionName, string>> = {
 function local(d: Date) {
   return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
 }
+export function SupportInvitation() {
+  const [failed, setFailed] = useState(false)
+  return (
+    <>
+      <button
+        data-support-portal
+        type="button"
+        onClick={(e) => {
+          if (!e.isTrusted) return
+          setFailed(false)
+          void window.inbox.supportPortal().catch(() => setFailed(true))
+        }}
+      >
+        <MonitorUp aria-hidden="true" size={18} /> Invite to remote support
+      </button>
+      {failed && (
+        <p role="alert">Could not open remote support. Check your agent access and connection.</p>
+      )}
+    </>
+  )
+}
 export function ActionBar({
   ticket,
   usage,
@@ -100,8 +122,7 @@ export function ActionBar({
     return () => observer.disconnect()
   }, [])
   const actions = ranked(usage, available(ticket))
-  const more = actions.length > Math.min(3, slots)
-  const visible = actions.slice(0, Math.min(3, slots - Number(more)))
+  const visible = actions.slice(0, Math.min(3, slots - 1))
   return (
     <div ref={ref} className="actionBar" role="group" aria-label="Ticket actions">
       {visible.map((k) => {
@@ -120,18 +141,16 @@ export function ActionBar({
           </button>
         )
       })}
-      {more && (
-        <button
-          className="icon"
-          title="More actions"
-          aria-label="More actions"
-          aria-haspopup="dialog"
-          disabled={disabled}
-          onClick={() => open()}
-        >
-          <Ellipsis />
-        </button>
-      )}
+      <button
+        className="icon"
+        title="More actions"
+        aria-label="More actions"
+        aria-haspopup="dialog"
+        disabled={disabled}
+        onClick={() => open()}
+      >
+        <Ellipsis />
+      </button>
     </div>
   )
 }
@@ -209,6 +228,7 @@ export function TicketActions({
         {t.id} · {t.subject}
       </small>
       {error && <p role="alert">{error}</p>}
+      {!kind && <SupportInvitation />}
       {!options && !error && <p>Checking available actions…</p>}
       {options && !options.actions.length && <p>No actions available for this ticket.</p>}
       {options && !kind && (

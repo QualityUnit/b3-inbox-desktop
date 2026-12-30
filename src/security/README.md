@@ -4,7 +4,7 @@ Run these commands from a trusted checkout on an offline administrator computer 
 
 ## Bootstrap
 
-Choose a new directory and a new file on a separate secure volume. Replace the example paths before running.
+For managed Google sign-in, replace "Example Company" with the exact immutable organization ID from desktop enrollment and use https://sync.b3inbox.com in the cloud endpoint below. An existing profile pinned to another company requires a separate deployment. Choose a new directory and a new file on a separate secure volume. Replace the example paths before running.
 
 ```sh
 owner=/secure/offline/b3-owner
@@ -127,3 +127,13 @@ npx --no-install tsx src/security/admin.ts permissions "$owner" /secure/offline/
 Distribute the updated signed policy to enrolled devices. As with other policy changes, this rotates the keys. Republish active versions and resubmit pending suggestions under the new policy. Update clients together. Older policies without assigned roles default to read-only publication access.
 
 In **Knowledge → Edit knowledge → Share & review**, select the audience. A contributor chooses a publisher's device and submits a version such as `returns-v2`. Send the version name to the reviewer separately. Only the chosen device can open the private suggestion. The reviewer enters the name, opens the suggestion and approves the exact text. Leaving it unapproved keeps it private. Published versions are immutable. Recipients open a version by name and explicitly enable it for future drafts. There is no distributed list of pending items or automatic activation.
+
+## Managed chat channels
+
+On the offline owner computer, run the permission editor command above. In Chat channels, select a department, name a channel and check each approved device. Download the channel file and review all members before signing.
+
+```sh
+npx --no-install tsx src/security/admin.ts configure "$owner" /secure/offline/channels.json
+```
+
+Distribute the new signed policy to all devices. The hosted service uses managed channels by default. General and ticket conversations are visible to the entire assigned department. Direct messages are for two enrolled devices. Custom channel messages are encrypted to the exact approved device list. The policy itself includes names and device identifiers, so keep channel names non-sensitive. Revocation does not erase previously read messages. Disable a departing employee’s cloud access and rotate the policy immediately.

@@ -32,7 +32,14 @@ export function preview(item: Item): Item {
 // Keep one baseline. If the renderer missed a response or changed accounts,
 // the next poll is a full snapshot, never a patch against an unknown version.
 export class SnapshotFeed {
-  private last?: { stamp: string; meta: string; items: Item[]; account: string; project: string }
+  private last?: {
+    stamp: string
+    meta: string
+    items: Item[]
+    account: string
+    project: string
+    workspace?: string
+  }
   private revision = 0
   poll(previous: string, snapshot: Snapshot): FeedUpdate | null {
     const { items, ...fields } = snapshot
@@ -40,6 +47,7 @@ export class SnapshotFeed {
     const old = this.last
     const compatible =
       old &&
+      old.workspace === snapshot.workspaceId &&
       old.account === snapshot.accountId &&
       old.project === snapshot.projectId &&
       old.items.length > 200 === items.length > 200 &&
@@ -53,7 +61,14 @@ export class SnapshotFeed {
       if (!changes.length && old.items.length === items.length && old.meta === meta) return null
     }
     const stamp = String(++this.revision)
-    this.last = { stamp, meta, items, account: snapshot.accountId, project: snapshot.projectId }
+    this.last = {
+      stamp,
+      meta,
+      items,
+      workspace: snapshot.workspaceId,
+      account: snapshot.accountId,
+      project: snapshot.projectId,
+    }
     if (!compatible || changes.length > items.length / 2)
       return {
         stamp,
@@ -70,6 +85,7 @@ export function mergeFeed(
   if (
     !previous ||
     previous.stamp !== update.base ||
+    previous.snapshot.workspaceId !== update.fields.workspaceId ||
     previous.snapshot.accountId !== update.fields.accountId ||
     previous.snapshot.projectId !== update.fields.projectId
   )

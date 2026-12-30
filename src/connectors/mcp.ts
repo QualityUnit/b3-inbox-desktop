@@ -111,7 +111,8 @@ export class Gateway {
       )
       messages.push(...current.messages)
       cursor = current.nextCursor
-      if (cursor && (seen.has(cursor) || seen.size >= 9)) throw Error('Incomplete MCP message history.')
+      if (cursor && (seen.has(cursor) || seen.size >= 99))
+        throw Error('LiveAgent couldn’t load the whole conversation. Retry or open the ticket in LiveAgent.')
       if (cursor) seen.add(cursor)
     } while (cursor)
     return messages

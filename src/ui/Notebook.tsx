@@ -1,3 +1,4 @@
+import { MergeReview } from './MergeReview'
 import { GuideShelf } from './GuideShelf'
 import { Voice, FileInput } from './PromptTools'
 import type { Attachment } from '../agents/attachment'
@@ -89,6 +90,71 @@ export function Notebook({
   const [access, grant] = useState<Awaited<ReturnType<typeof api.knowledgeAccess>>>()
   const [loaded, load] = useState<'read' | 'review' | ''>('')
   const [shared, remember] = useState('')
+  const [edition, setEdition] = useState(1)
+  const [incoming, receive] = useState<{ edition: number; body: string }>()
+  const [checked, stamp] = useState(0)
+  const [offline, fail] = useState(false)
+  const [retry, checkAgain] = useState(0)
+  useEffect(() => {
+    receive(undefined)
+    stamp(0)
+    fail(false)
+  }, [name, company, id, state.team.url, state.team.department, state.security?.epoch, loaded, edition])
+  useEffect(() => {
+    if (
+      loaded !== 'read' ||
+      !name ||
+      !access ||
+      busy ||
+      incoming ||
+      !state.team.url ||
+      state.team.sharing?.knowledge === false
+    )
+      return
+    let alive = true,
+      timer: ReturnType<typeof setTimeout>
+    const poll = async () => {
+      let slow = false
+      try {
+        const result = await api.guidance(id, name, company, undefined, 'latest:' + edition)
+        if (!alive) return
+        if (result) receive(JSON.parse(result))
+        fail(false)
+        stamp(Date.now())
+      } catch {
+        if (alive) fail(true)
+        slow = true
+      }
+      if (alive)
+        timer = setTimeout(
+          poll,
+          slow || document.hidden
+            ? 30000
+            : state.team.github || ['github', 's3'].includes(state.team.mode || '')
+              ? 15000
+              : 3000,
+        )
+    }
+    void poll()
+    return () => {
+      alive = false
+      clearTimeout(timer)
+    }
+  }, [
+    loaded,
+    name,
+    access,
+    busy,
+    incoming,
+    id,
+    company,
+    edition,
+    state.team.url,
+    state.team.mode,
+    state.team.github,
+    state.team.sharing?.knowledge,
+    retry,
+  ])
   const editor = useEditor({
     extensions: guideExtensions(),
     editorProps: { attributes: { 'data-voice': 'notebook' } },
@@ -131,7 +197,7 @@ export function Notebook({
     try {
       await fn()
     } catch (e) {
-      say(String(e))
+      say(String(e).split('Error: ').pop() || 'Could not finish. Try again.')
     } finally {
       lock(false)
     }
@@ -160,7 +226,7 @@ export function Notebook({
     assign('')
     load('')
     remember('')
-    if (!state.team.url) return
+    if (!state.team.url || state.team.sharing?.knowledge === false) return
     let current = true
     api
       .knowledgeAccess(id, company)
@@ -173,7 +239,7 @@ export function Notebook({
     return () => {
       current = false
     }
-  }, [company, state.team.url, state.security?.epoch])
+  }, [company, state.team.url, state.team.sharing?.knowledge, state.security?.epoch])
   function save(remove = false) {
     void run(async () => {
       const d = await api.saveGuide(id, doc.id, doc.version, remove ? null : body)
@@ -237,9 +303,22 @@ export function Notebook({
     )
       return
     void run(async () => {
-      const text = await api.guidance(id, name, company, body, action, reviewer)
+      const updating = action === 'publish' && loaded === 'read'
+      const op =
+        action === 'read'
+          ? 'latest:0'
+          : updating
+            ? 'update:' + edition
+            : action === 'use'
+              ? 'enable:' + edition
+              : action
+      const result = await api.guidance(id, name, company, body, op, updating ? shared : reviewer)
+      if (action === 'read' && !result) throw Error('No shared guide with that name.')
+      const latest = action === 'read' ? JSON.parse(result) : undefined
+      const text = latest?.body ?? result
       if (action === 'read' || action === 'review') {
         reset(blank)
+        setEdition(latest?.edition ?? 1)
         rename(name)
         replace(text)
         remember(text)
@@ -261,8 +340,10 @@ export function Notebook({
                 : 'Published. Give your team the version name.',
         )
         if (action === 'approve' || action === 'publish') {
+          setEdition(updating ? edition + 1 : 1)
           load('read')
           remember(text)
+          replace(text)
         }
       }
     })
@@ -508,7 +589,9 @@ export function Notebook({
             </>
           ) : (
             <>
-              {!state.team.url ? (
+              {state.team.sharing?.knowledge === false ? (
+                <p>Knowledge sharing is off for this project.</p>
+              ) : !state.team.url ? (
                 <p>Connect encrypted team sharing to exchange reviewed guides.</p>
               ) : (
                 <>
@@ -522,11 +605,9 @@ export function Notebook({
                     </option>
                     <option value="company">Whole company</option>
                   </select>
-                  <small>
-                    {access?.role} · Use a unique version name. Exclude customer details and secrets.
-                  </small>
+                  <small>{access?.role} · Choose a guide name. Keep customer details private.</small>
                   <input
-                    placeholder="refunds-v2"
+                    placeholder="refunds"
                     value={name}
                     disabled={busy}
                     onChange={(e) => {
@@ -539,7 +620,48 @@ export function Notebook({
                   </button>
                   {loaded === 'read' && (
                     <>
-                      <button disabled={busy || body !== shared} onClick={() => team('use')}>
+                      <small role="status">
+                        Version {edition} ·{' '}
+                        {offline
+                          ? 'Reconnecting…'
+                          : incoming
+                            ? 'Update ready'
+                            : checked
+                              ? 'Checked ' + new Date(checked).toLocaleTimeString()
+                              : 'Checking…'}
+                      </small>
+                      {offline && <button onClick={() => checkAgain((n) => n + 1)}>Retry</button>}
+                      {incoming && (
+                        <MergeReview
+                          key={JSON.stringify([
+                            id,
+                            name,
+                            company,
+                            edition,
+                            incoming.edition,
+                            state.settings.provider,
+                          ])}
+                          account={id}
+                          provider={state.settings.provider}
+                          base={shared}
+                          local={body}
+                          remote={incoming.body}
+                          disabled={busy}
+                          accept={(text) => {
+                            setEdition(incoming.edition)
+                            remember(incoming.body)
+                            replace(text)
+                            source(true)
+                            receive(undefined)
+                            propose('')
+                            say('Review the result. Nothing has been published.')
+                          }}
+                        />
+                      )}
+                      <button
+                        disabled={busy || !!incoming || body !== shared}
+                        onClick={() => team('use')}
+                      >
                         Use in future drafts
                       </button>
                       <button disabled={busy} onClick={() => team('forget')}>
@@ -581,10 +703,16 @@ export function Notebook({
                       ) : (
                         <button
                           className="primary"
-                          disabled={busy || !name || !body.trim()}
+                          disabled={
+                            busy ||
+                            !name ||
+                            !body.trim() ||
+                            !!incoming ||
+                            (loaded === 'read' && body === shared)
+                          }
                           onClick={() => team('publish')}
                         >
-                          Publish version
+                          {loaded === 'read' ? 'Publish changes' : 'Publish version'}
                         </button>
                       )}
                     </>

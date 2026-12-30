@@ -1,3 +1,4 @@
+import { bundledCore, NumericIndex } from './numeric'
 import type { DatabaseSync } from 'node:sqlite'
 import { conceptLabels } from './concepts'
 
@@ -20,10 +21,15 @@ function features(text: string) {
 }
 
 // Sparse, concept-enriched TF-IDF. Store postings only in this account's memory.
-class Vectors {
+export class Vectors {
+  private native?: NumericIndex
+  constructor(core?: WebAssembly.Module) {
+    if (core) this.native = new NumericIndex(core)
+  }
   postings = new Map<string, number[]>()
   norms = new Map<number, number>()
   add(id: number, text: string) {
+    if (this.native) return this.native.add(id, features(text))
     this.norms.set(id, 0)
     for (const [term, weight] of features(text)) {
       let list = this.postings.get(term)
@@ -35,6 +41,7 @@ class Vectors {
     return 1 + Math.log((1 + this.norms.size) / (1 + list.length / 2))
   }
   finish() {
+    if (this.native) return this.native.finish()
     for (const list of this.postings.values()) {
       const scale = this.idf(list)
       for (let i = 0; i < list.length; i += 2) {
@@ -44,6 +51,7 @@ class Vectors {
     }
   }
   nearest(query: string) {
+    if (this.native) return this.native.nearest(features(query))
     const scores = new Map<number, number>()
     let norm = 0
     for (const [term, weight] of features(query)) {
@@ -70,7 +78,7 @@ export class GuideSearch {
     this.vectors = undefined
   }
   private async build(generation: number) {
-    const vectors = new Vectors()
+    const vectors = new Vectors(bundledCore())
     const batch = this.db.prepare(
       'select rowid,title,body,path from guides where rowid>? order by rowid limit 96',
     )

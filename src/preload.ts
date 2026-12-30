@@ -1,9 +1,11 @@
+import './portalPreload'
 import { installDictation } from './dictation'
 import { contextBridge, ipcRenderer } from 'electron'
 import type { Api } from './types'
 const call = (name: keyof Api, ...args: unknown[]) => ipcRenderer.invoke('inbox:' + name, ...args)
 // The isolated world binds one native click to the visible draft. A script,
 // scheduler or synthetic DOM click cannot grant or reuse this capability.
+let portalGesture: MouseEvent | undefined
 let grantGesture: { event: MouseEvent; access: string; peer: string } | undefined
 let gesture:
   { event: MouseEvent; account: string; id: string; version: number; body: string } | undefined
@@ -12,8 +14,17 @@ window.addEventListener(
   (event) => {
     gesture = undefined
     grantGesture = undefined
+    portalGesture = undefined
     if (!event.isTrusted || event.button !== 0 || event.detail > 1 || !(event.target instanceof Element))
       return
+    const support = event.target.closest<HTMLButtonElement>('button[data-support-portal]')
+    if (support && !support.disabled && document.hasFocus() && support.getClientRects().length) {
+      portalGesture = event
+      setTimeout(() => {
+        if (portalGesture === event) portalGesture = undefined
+      }, 0)
+      return
+    }
     const grant = event.target.closest<HTMLButtonElement>('button[data-grant-access]')
     if (grant && !grant.disabled && document.hasFocus() && grant.getClientRects().length) {
       grantGesture = { event, access: grant.dataset.grantAccess!, peer: grant.dataset.peer! }
@@ -66,6 +77,13 @@ const api: Api = {
     }
     return call('assistance', input)
   },
+  onTeamWake(fn) {
+    const listener = () => fn()
+    ipcRenderer.on('inbox:teamWake', listener)
+    return () => {
+      ipcRenderer.off('inbox:teamWake', listener)
+    }
+  },
   teamActivity: (...args) => call('teamActivity', ...args),
   teamChat: (...args) => call('teamChat', ...args),
   ticketActions: (...args) => call('ticketActions', ...args),
@@ -91,6 +109,7 @@ const api: Api = {
   eraseLocal: () => call('eraseLocal'),
   reconnectRepo: (...args) => call('reconnectRepo', ...args),
   phoneStatus: () => call('phoneStatus'),
+  phoneCode: () => call('phoneCode'),
   phonePair: (...args) => call('phonePair', ...args),
   phoneApprove: (code) => call('phoneApprove', code),
   phoneRevoke: () => call('phoneRevoke'),
@@ -102,6 +121,12 @@ const api: Api = {
   vectorCache: (...args) => call('vectorCache', ...args),
   overlap: (...args) => call('overlap', ...args),
   moveStorage: (...args) => call('moveStorage', ...args),
+  supportPortal: () => {
+    const event = portalGesture
+    portalGesture = undefined
+    if (!event?.eventPhase) return Promise.reject(Error('Click Invite to remote support.'))
+    return call('supportPortal')
+  },
   openTicket: (...args) => call('openTicket', ...args),
   conversation: (...args) => call('conversation', ...args),
   searchTickets: (...args) => call('searchTickets', ...args),
@@ -119,6 +144,14 @@ const api: Api = {
   reviseGuide: (...args) => call('reviseGuide', ...args),
   knowledgeAccess: (...args) => call('knowledgeAccess', ...args),
   guidance: (...args) => call('guidance', ...args),
+  privacy: () => call('privacy'),
+  lock: () => call('lock'),
+  deviceDashboard:()=>call("deviceDashboard"),
+  deviceApproval:(...args)=>call("deviceApproval",...args),
+  exportDevice: () => call('exportDevice'),
+  speechLanguages: () => ipcRenderer.invoke('speech:languages'),
+  accountPasskeys: () => call('accountPasskeys'),
+  organization: (action) => call('organization', action),
   setTeam: (...args) => call('setTeam', ...args),
   publishSkill: (...args) => call('publishSkill', ...args),
   subscribeSkills: (...args) => call('subscribeSkills', ...args),
@@ -133,6 +166,8 @@ const api: Api = {
   authorizeGmail: () => call('authorizeGmail'),
   testAccount: (a) => call('testAccount', a),
   saveProject: (p) => call('saveProject', p),
+  switchWorkspace: (workspace) => call('switchWorkspace', workspace),
+  moveProjects: (organization, projects) => call('moveProjects', organization, projects),
   switchAccount: (p, a) => call('switchAccount', p, a),
   poll: (stamp) => call('poll', stamp),
   snapshot: () => call('snapshot'),

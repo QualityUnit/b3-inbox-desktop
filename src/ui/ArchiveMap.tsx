@@ -144,6 +144,7 @@ export function ArchiveMap({
           {(['tag', 'cluster', 'drafts'] as const).map((m) => (
             <button
               key={m}
+              aria-pressed={m === mode}
               disabled={m !== 'drafts' && !data[m]?.length}
               className={m === mode ? 'primary' : ''}
               onClick={() => {
@@ -156,7 +157,11 @@ export function ArchiveMap({
             </button>
           ))}
         </div>
-        {mode !== 'drafts' && <strong>{total.toLocaleString()} archived tickets</strong>}
+        {mode !== 'drafts' && (
+          <strong>
+            {total.toLocaleString()} archived {total === 1 ? 'ticket' : 'tickets'}
+          </strong>
+        )}
       </div>
       {mode === 'drafts' ? (
         children
@@ -166,29 +171,32 @@ export function ArchiveMap({
             {mode === 'tag'
               ? ranked.reduce((n, g) => n + g.n, 0).toLocaleString() +
                 ' grouped by most frequent reply tag · Human and AI replies'
-              : 'Grouped by subject, customer messages or available previews'}{' '}
+              : 'Subject and message similarity'}{' '}
             · Read only
           </p>
           <div className="atlas">
             <div>
-              <Bubbles
-                groups={points}
-                peak={(ranked[0]?.n || 1) * 1.6}
-                active={(l) => label === undefined || name(label) === l}
-                color={(l) => palette[ranked.findIndex((g) => name(g.label) === l)]}
-                choose={(l) => select(ranked.find((g) => name(g.label) === l)!.label)}
-              />
-              <small>
-                Area shows ticket count{ranked.length > 13 ? ' · Largest 13 groups shown' : ''}. Select a
-                group to inspect tickets.
-              </small>
+              {points.length ? (
+                <Bubbles
+                  groups={points}
+                  peak={(ranked[0]?.n || 1) * 1.6}
+                  active={(l) => label === undefined || name(label) === l}
+                  color={(l) => palette[ranked.findIndex((g) => name(g.label) === l)]}
+                  choose={(l) => select(ranked.find((g) => name(g.label) === l)!.label)}
+                />
+              ) : (
+                <p>No classified groups</p>
+              )}
+              <small>Size · ticket count{ranked.length > 13 ? ' · Largest 13 groups' : ''}</small>
             </div>
             <div className="map-key">
               {[...ranked, ...groups.filter((g) => !g.label || g.label === 'Ungrouped')].map(
                 ({ label: key, n }, i) => (
                   <button key={key} aria-pressed={key === label} onClick={() => select(key)}>
                     <i style={{ background: palette[i] || '#959fa5' }} />
-                    <span className="truncate">{name(key)}</span>
+                    <span className="truncate" title={name(key)}>
+                      {name(key)}
+                    </span>
                     <b>{n.toLocaleString()}</b>
                   </button>
                 ),
@@ -202,18 +210,22 @@ export function ArchiveMap({
                   {name(selected.label)} · {page * 40 + 1}–{Math.min(selected.n, (page + 1) * 40)} of{' '}
                   {selected.n.toLocaleString()}
                 </strong>
-                <button disabled={!page} onClick={() => go(page - 1)}>
-                  Previous
-                </button>
-                <button disabled={(page + 1) * 40 >= selected.n} onClick={() => go(page + 1)}>
-                  Next
-                </button>
+                {selected.n > 40 && (
+                  <>
+                    <button disabled={!page} onClick={() => go(page - 1)}>
+                      Previous
+                    </button>
+                    <button disabled={(page + 1) * 40 >= selected.n} onClick={() => go(page + 1)}>
+                      Next
+                    </button>
+                  </>
+                )}
               </div>
               {rows.map((r) => (
-                <p key={r.id}>
+                <p className="archiveRow" key={r.id}>
                   <b>{r.subject || r.id}</b> · {r.created} ·{' '}
                   {departmentName(departmentNames, r.department || '') || r.channel}{' '}
-                  {r.n > 0 && ' · ' + r.n + ' replies'}
+                  {r.n > 0 && ' · ' + r.n + (r.n === 1 ? ' reply' : ' replies')}
                   {r.preview && (
                     <>
                       <br />

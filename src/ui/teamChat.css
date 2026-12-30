@@ -1,6 +1,6 @@
-dialog.teamChat {
-  width: min(1130px, 96vw);
-  height: min(850px, 90vh);
+.workspacePage.teamChat {
+  min-width: 0;
+  background: white;
   overflow: hidden;
 }
 .teamChat header {
@@ -33,7 +33,7 @@ dialog.teamChat {
 .tcSurface {
   min-height: 0;
   display: grid;
-  grid-template-columns: clamp(196px, 24%, 270px) minmax(0, 1fr);
+  grid-template-columns: clamp(206px, 23%, 278px) minmax(0, 1fr);
   flex: 1;
 }
 .tcRail,
@@ -47,7 +47,7 @@ dialog.teamChat {
   min-width: 0;
 }
 .tcRail {
-  background: var(--soft);
+  background: #f7faf9;
   border-right: 1px solid var(--line);
 }
 .tcRailList {
@@ -416,3 +416,4 @@ dialog.teamChat {
     padding: 8px;
   }
 }
+.tcRail .tcWaiting {display:grid; gap:2px; padding:8px 12px; color:var(--muted); font-size:13px;}

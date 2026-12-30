@@ -9,13 +9,18 @@ export type ChatMessage = {
   ticket?: string
   attachment?: { name: string; data: string }
   target?: string
+  meeting?: {at:number; guests:string[]; video:boolean}
   signal?: string
 }
 export type ChatState = {
+  organization?: boolean
+  live?: boolean
   me: string
+  channels?: { room: string; members: string[] }[]
   peers: { id: string; name: string; online: boolean }[]
   messages: ChatMessage[]
   enabled: boolean
+  groupCalls?: boolean
   calls: boolean
   retention: number
   iceServers: RTCIceServer[]

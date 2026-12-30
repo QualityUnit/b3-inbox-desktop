@@ -29,6 +29,7 @@ if (platform === 'darwin') {
   for (const file of [
     'package.json',
     'dist/index.html',
+    'dist/attended.node',
     'dist/assets',
     'dist/knowledge/history.cjs',
     'dist/main.cjs',
@@ -36,6 +37,7 @@ if (platform === 'darwin') {
     'dist/preload.cjs',
   ])
     copy(file)
+  if(platform==='linux')copy('dist/wayland.py')
   copy('LICENSE', 'AGPL-3.0.txt')
   for (const file of ['lib', 'LICENSE', 'package.json', 'prebuilds/' + platform + '-' + arch + '.node'])
     copy('node_modules/' + native + '/' + file)
@@ -52,6 +54,7 @@ if (platform === 'darwin') {
     ],
     { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, stdio: 'inherit' },
   )
+  if (process.env.B3_TINYASR === '1') exec(process.execPath, ['scripts/tinyasr-package.mjs', path.dirname(app)])
   inspect(path.resolve('dist'))
   if (platform === 'linux') {
     fs.chmodSync(bin, 0o755)

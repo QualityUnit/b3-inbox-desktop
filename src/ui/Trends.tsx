@@ -1,5 +1,6 @@
 import { departmentName } from '../core/departments'
 import { analyze, sharing } from './analysisWorker'
+import { ChartNoAxesColumn, ScatterChart, BookOpen, History, FlaskConical, Sparkles } from 'lucide-react'
 import { Bub } from './Bub'
 import { useRef, useEffect, useMemo, useState } from 'react'
 import type { Snapshot, Item } from '../types'
@@ -79,6 +80,8 @@ function series(state: Snapshot, items: Item[], clusters: Cluster[], archive: bo
 }
 export function Trends({
   askView,
+  sources,
+  configure,
   state,
   department,
   write,
@@ -86,6 +89,8 @@ export function Trends({
   initial,
   select,
 }: {
+  sources: () => void
+  configure: () => void
   askView: (context: import('./ViewChat').Context) => void
   state: Snapshot
   department: string
@@ -95,11 +100,12 @@ export function Trends({
   select: (items: Item[]) => void
 }) {
   const reportRef = useRef<unknown>(undefined)
-  const [items] = useState(() =>
+  const [items, snapshot] = useState(() =>
     state.items
       .filter((x) => !department || x.department === department)
       .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt)),
   )
+  const [version, bump] = useState(0)
   const [tab, view] = useState(
     initial === 'map'
       ? 'Map'
@@ -109,6 +115,21 @@ export function Trends({
           ? 'History'
           : 'Inbox',
   )
+  const newer = useMemo(() => {
+    const live = state.items.filter((x) => !department || x.department === department)
+    if (live.length !== items.length) return true
+    const byId = new Map(items.map((t) => [t.id, t]))
+    return live.some((t) => {
+      const previous = byId.get(t.id)
+      return (
+        !previous ||
+        previous.version !== t.version ||
+        previous.revision !== t.revision ||
+        previous.status !== t.status ||
+        previous.updatedAt !== t.updatedAt
+      )
+    })
+  }, [state.items, department, items])
   const drafts = useMemo(
     () => items.filter((t) => t.draft && ['ready', 'review'].includes(t.status)).slice(0, 2000),
     [items],
@@ -140,37 +161,74 @@ export function Trends({
   }, [tab, items, groups])
   const archive = tab === 'History'
   const { rows, total, tagged, labels } = useMemo(
-    () => series(state, items, groups || [], archive, days),
-    [state.history, items, groups, archive, days],
+    () =>
+      archive && department
+        ? { rows: [] as Series[], total: 0, tagged: 0, labels: [] as string[] }
+        : series(state, items, groups || [], archive, days),
+    [state.history, items, groups, archive, days, department],
   )
   const sorted =
     rising && !archive ? [...rows].sort((a, b) => b.count - b.previous! - (a.count - a.previous!)) : rows
   const current = sorted.find((r) => r.label === label) || sorted[0]
   const [hover, inspect] = useState<number>()
   const peak = Math.max(1, ...(current?.bars || []))
+  const subject = archive
+    ? 'History'
+    : tab === 'Inbox'
+      ? 'Ticket trends'
+      : tab === 'Map'
+        ? 'Ticket map'
+        : tab
+  const visible = useMemo(() => {
+    const ids = new Set(rows.flatMap((r) => r.ids))
+    return items.filter((t) => ids.has(t.id))
+  }, [rows, items])
   const volume = hover !== undefined && labels[hover] ? current?.bars[hover] : peak
   return (
     <main className="workspacePage trends">
       <header>
-        {tab !== 'KB overlap' && (
-          <Bub
-            pose={
-              tab === 'Inbox'
+        <Bub
+          pose={
+            tab === 'KB overlap'
+              ? 'books'
+              : tab === 'Inbox'
                 ? 'graph'
                 : tab === 'Map'
                   ? 'map'
                   : tab === 'History'
                     ? 'binoculars'
                     : 'search'
-            }
-          />
-        )}
+          }
+        />
         <h2>Insights</h2>
+        <span className="scopeLabel">
+          {departmentName(state.departmentNames, department || state.settings.department) ||
+            'All departments'}
+        </span>
+        {newer && tab !== 'Backtest' && !archive && (
+          <button
+            onClick={() => {
+              snapshot(
+                state.items
+                  .filter((t) => !department || t.department === department)
+                  .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt)),
+              )
+              group(undefined)
+              warn(false)
+              status('')
+              choose('')
+              inspect(undefined)
+              bump((n) => n + 1)
+            }}
+          >
+            Refresh tickets
+          </button>
+        )}
         <button
           data-ask-view
           onClick={() =>
             askView({
-              view: 'Insights · ' + tab,
+              view: 'Insights · ' + subject,
               rows:
                 archive ||
                 tab === 'Backtest' ||
@@ -179,13 +237,14 @@ export function Trends({
                   ? undefined
                   : tab === 'Map'
                     ? drafts
-                    : items,
+                    : visible,
               report:
                 archive || tab === 'Inbox'
                   ? JSON.stringify({
                       total,
                       tagged,
                       period: [labels[0], labels.at(-1)],
+                      counts: current?.bars,
                       top: sorted.slice(0, 20).map((r) => [r.label.slice(0, 70), r.count, r.previous]),
                       selected: current?.label?.slice(0, 70),
                     })
@@ -193,29 +252,37 @@ export function Trends({
             })
           }
         >
+          <Sparkles size={15} aria-hidden />
           Ask AI
         </button>
       </header>
-      <div className="scroll analysis">
-        <div className="line">
-          <div className="line">
-            {['Inbox', 'Map', 'KB overlap', 'History', 'Backtest'].map((t) => (
-              <button
-                key={t}
-                aria-pressed={tab === t}
-                disabled={t === 'History' && !!department}
-                className={tab === t ? 'primary' : ''}
-                onClick={() => {
-                  view(t)
-                  choose('')
-                }}
-              >
-                {t === 'Inbox' ? 'Ticket trends' : t === 'Map' ? 'Ticket map' : t}
-              </button>
-            ))}
-          </div>
-          <b>{departmentName(state.departmentNames, department) || 'All departments'}</b>
-        </div>
+      <nav className="insightTabs" aria-label="Insights">
+        {(
+          [
+            ['Inbox', 'Ticket trends', ChartNoAxesColumn],
+            ['Map', 'Ticket map', ScatterChart],
+            ['KB overlap', 'KB overlap', BookOpen],
+            ['History', 'History', History],
+            ['Backtest', 'Backtest', FlaskConical],
+          ] as const
+        ).map(([t, name, Icon]) => (
+          <button
+            key={t}
+            aria-pressed={tab === t}
+            onClick={() => {
+              if (tab !== t) {
+                view(t)
+                choose('')
+                inspect(undefined)
+              }
+            }}
+          >
+            <Icon size={16} aria-hidden />
+            {name}
+          </button>
+        ))}
+      </nav>
+      <div className="scroll analysis" key={tab + version} aria-label={subject}>
         {tab === 'KB overlap' ? (
           <Overlap
             reportRef={reportRef}
@@ -241,6 +308,7 @@ export function Trends({
           </ArchiveMap>
         ) : tab === 'Backtest' ? (
           <Backtest
+            configure={configure}
             reportRef={reportRef}
             state={state}
             items={items}
@@ -250,24 +318,25 @@ export function Trends({
         ) : (
           <>
             {tab === 'Inbox' && source && <small>{source}</small>}
-            <details>
-              <summary>About these counts</summary>
-              <p>
-                {archive
-                  ? 'Eligible tickets by creation month · up to 12 months in the selected range. Reply tags overlap. Edge months may be partial.'
-                  : 'Current local tickets by latest update · UTC including today. Groups use AI draft labels, common concepts and local latent semantic analysis. Counts reflect the cached inbox.'}
-              </p>
-            </details>
             {!archive && (
-              <div className="line">
-                <select value={days} onChange={(e) => range(+e.target.value)}>
+              <div className="line trendFilters">
+                <div className="interval" role="group" aria-label="Date range">
                   {[7, 30, 90].map((d) => (
-                    <option key={d} value={d}>
-                      Last {d} days
-                    </option>
+                    <button
+                      key={d}
+                      aria-pressed={days === d}
+                      onClick={() => {
+                        range(d)
+                        inspect(undefined)
+                        choose('')
+                      }}
+                    >
+                      {d} days
+                    </button>
                   ))}
-                </select>
+                </div>
                 <select
+                  aria-label="Sort topics"
                   value={String(rising)}
                   onChange={(e) => {
                     sort(e.target.value === 'true')
@@ -278,25 +347,49 @@ export function Trends({
                   <option value="true">Largest increase</option>
                 </select>
                 <small>
-                  Change vs prior {days} days{items.length > 2000 ? ' · newest 2,000 tickets only' : ''}
+                  vs. previous {days} days{items.length > 2000 ? ' · Latest 2,000 only' : ''}
                 </small>
               </div>
             )}
-            {archive && !state.history.monthly ? (
-              <p>Enable historical learning and reindex a compatible LiveAgent archive in Knowledge.</p>
+            {archive && (!!department || !state.history.monthly || !total) ? (
+              <div className="insightEmpty">
+                <Bub pose="binoculars" />
+                <h3>{department ? 'History covers all departments' : 'No historical tickets'}</h3>
+                {department ? (
+                  <button onClick={() => view('Inbox')}>View department trends</button>
+                ) : (
+                  <button className="primary" onClick={sources}>
+                    Open knowledge sources
+                  </button>
+                )}
+              </div>
             ) : !archive && !groups ? (
               <p>{error ? 'Unable to analyze local topics.' : 'Grouping questions locally…'}</p>
             ) : (
               <>
+                {archive && (
+                  <div className="line">
+                    <strong>Monthly tickets</strong>
+                    <span>
+                      {labels.length === 1
+                        ? new Date(labels[0] + '-01T00:00:00Z').toLocaleDateString(undefined, {
+                            month: 'long',
+                            year: 'numeric',
+                            timeZone: 'UTC',
+                          })
+                        : labels[0] + ' – ' + labels.at(-1)}
+                    </span>
+                  </div>
+                )}
                 <div className="summary">
                   <span>
-                    <strong>{total.toLocaleString()}</strong> tickets
+                    <strong>{total.toLocaleString()}</strong> {total === 1 ? 'ticket' : 'tickets'}
                   </span>
                   <span>
                     <strong>{tagged.toLocaleString()}</strong> grouped
                   </span>
                   <span>
-                    <strong>{total - tagged}</strong> unclassified
+                    <strong>{(total - tagged).toLocaleString()}</strong> unclassified
                   </span>
                 </div>
                 {current ? (
@@ -306,8 +399,12 @@ export function Trends({
                       {sorted.map((r) => (
                         <button
                           className={current === r ? 'active' : ''}
+                          aria-pressed={current === r}
                           key={r.label}
-                          onClick={() => choose(r.label)}
+                          onClick={() => {
+                            choose(r.label)
+                            inspect(undefined)
+                          }}
                         >
                           <span>{r.label}</span>
                           <b>{r.count.toLocaleString()}</b>
@@ -320,62 +417,115 @@ export function Trends({
                         </button>
                       ))}
                     </div>
-                    <div className="detail">
+                    <div className="detail" key={current.label}>
                       <h3>
                         {current.label} · {Math.round((100 * current.count) / total)}% of tickets
                       </h3>
-                      <div className="line volume">
-                        <b>
-                          {hover !== undefined && labels[hover]
-                            ? labels[hover]
-                            : 'Peak ' + (archive ? 'month' : 'day')}
-                        </b>
-                        <span>
-                          {volume} {volume === 1 ? 'ticket' : 'tickets'}
-                        </span>
-                      </div>
-                      <div className="bars" onMouseLeave={() => inspect(undefined)}>
-                        {current.bars.map((n, i) => (
+                      {labels.length === 1 ? (
+                        <div className="monthShare">
+                          <progress
+                            aria-label={current.label + ' share of tickets'}
+                            value={current.count}
+                            max={total}
+                          />
+                          <span>
+                            {current.count.toLocaleString()} of {total.toLocaleString()}{' '}
+                            {total === 1 ? 'ticket' : 'tickets'}
+                          </span>
+                        </div>
+                      ) : (
+                        <>
+                          <div className="line volume">
+                            <b>
+                              {hover !== undefined && labels[hover]
+                                ? labels[hover]
+                                : 'Peak ' + (archive ? 'month' : 'day')}
+                            </b>
+                            <span>
+                              {volume} {volume === 1 ? 'ticket' : 'tickets'}
+                            </span>
+                          </div>
                           <div
-                            key={i}
-                            title={labels[i] + ' · ' + n}
-                            onMouseEnter={() => inspect(i)}
-                            className={hover === i ? 'focus' : ''}
+                            className="bars"
+                            role="slider"
+                            aria-label="Ticket count by date"
+                            tabIndex={0}
+                            aria-valuemin={0}
+                            aria-valuemax={labels.length - 1}
+                            aria-valuenow={hover ?? current.bars.indexOf(peak)}
+                            aria-valuetext={labels[hover ?? current.bars.indexOf(peak)] + ' · ' + volume}
+                            onFocus={() => inspect(current.bars.indexOf(peak))}
+                            onBlur={() => inspect(undefined)}
+                            onKeyDown={(e) => {
+                              const i = hover ?? current.bars.indexOf(peak)
+                              if (
+                                ![
+                                  'Home',
+                                  'End',
+                                  'ArrowLeft',
+                                  'ArrowRight',
+                                  'ArrowUp',
+                                  'ArrowDown',
+                                ].includes(e.key)
+                              )
+                                return
+                              e.preventDefault()
+                              inspect(
+                                e.key === 'Home'
+                                  ? 0
+                                  : e.key === 'End'
+                                    ? labels.length - 1
+                                    : Math.max(
+                                        0,
+                                        Math.min(
+                                          labels.length - 1,
+                                          i + (['ArrowLeft', 'ArrowDown'].includes(e.key) ? -1 : 1),
+                                        ),
+                                      ),
+                              )
+                            }}
+                            onMouseLeave={() => inspect(undefined)}
                           >
-                            <i
-                              style={{
-                                height: (100 * n) / peak + '%',
-                                background: n === peak ? '#08685e' : '#64b6a4',
-                              }}
-                            />
+                            {current.bars.map((n, i) => (
+                              <div
+                                key={i}
+                                title={labels[i] + ' · ' + n}
+                                onMouseEnter={() => inspect(i)}
+                                className={hover === i ? 'focus' : ''}
+                              >
+                                <i
+                                  style={{
+                                    height: (100 * n) / peak + '%',
+                                    background: n === peak ? '#08685e' : '#64b6a4',
+                                  }}
+                                />
+                              </div>
+                            ))}
                           </div>
-                        ))}
-                      </div>
-                      <div className="line">
-                        <small>{labels[0]}</small>
-                        <small>{labels.at(-1)}</small>
-                      </div>
-                      <details>
-                        <summary>View counts</summary>
-                        {labels.map((l, i) => (
-                          <div className="line" key={l}>
-                            {l}
-                            <b>{current.bars[i]}</b>
+                          <div className="line">
+                            <small>{labels[0]}</small>
+                            <small>{labels.at(-1)}</small>
                           </div>
-                        ))}
-                      </details>
+                          <details>
+                            <summary>View counts</summary>
+                            {labels.map((l, i) => (
+                              <div className="line" key={l}>
+                                {l}
+                                <b>{current.bars[i]}</b>
+                              </div>
+                            ))}
+                          </details>
+                        </>
+                      )}
                       {current.label !== 'Ungrouped' && (
                         <button className="primary" onClick={() => write(current.label)}>
                           Document solution
                         </button>
                       )}
-                      <p>
-                        {archive
-                          ? 'Only tag counts are available in this archive.'
-                          : 'Recent examples · open a ticket to review the conversation.'}
-                      </p>
+                      {!archive && <p>Recent tickets</p>}
                       {current.ids.slice(0, 8).map((id) => {
-                        const t = items.find((t) => t.id === id)!
+                        const t = items.find((t) => t.id === id)
+                        if (!t) return null
                         return (
                           <button key={id} className="example" onClick={() => open(t)}>
                             {t.subject || id}
@@ -387,6 +537,14 @@ export function Trends({
                 ) : (
                   <p>No classified topics in this period.</p>
                 )}
+                <details>
+                  <summary>About these counts</summary>
+                  <p>
+                    {archive
+                      ? 'Tickets by creation month. Reply tags can overlap. The first and last months may be partial.'
+                      : 'Latest ticket update in UTC. Topics use draft labels and similarity across questions in the local inbox.'}
+                  </p>
+                </details>
               </>
             )}
           </>

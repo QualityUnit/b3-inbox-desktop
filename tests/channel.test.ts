@@ -168,6 +168,27 @@ test('two approved desktops share ciphertext, gate retrieval, and fail closed on
   await service.guidance('returns', false, 'Require approval', 'publish')
   assert.equal(await other.knowledge('returns', false), 'Require approval')
   await service.guidance('returns', false, 'Require approval', 'use')
+  const latest = async (after: number) =>
+    service.guidance('returns', false, undefined, 'latest:' + after)
+  assert.deepEqual(JSON.parse(await latest(0)), { edition: 1, body: 'Require approval' })
+  assert.equal(await latest(1), '')
+  await assert.rejects(service.guidance('returns', false, 'Invalid', 'update:1', 'Wrong base'))
+  const attempts = await Promise.allSettled(
+    ['First change', 'Second change'].map((body) =>
+      service.guidance('returns', false, body, 'update:1', 'Require approval'),
+    ),
+  )
+  assert.equal(attempts.filter((x) => x.status === 'fulfilled').length, 1)
+  const winner = JSON.parse(await latest(1))
+  assert.equal(winner.edition, 2)
+  assert.equal(await other.knowledge('editions/returns/2', false), winner.body)
+  assert.equal(await other.knowledge('returns', false), 'Require approval')
+  await service.guidance('returns', false, 'Combined changes', 'update:2', winner.body)
+  assert.deepEqual(JSON.parse(await latest(0)), { edition: 3, body: 'Combined changes' })
+  await service.guidance('returns', false, 'Combined changes', 'enable:3')
+  assert.equal(await service.guidance('returns', false), 'Combined changes')
+  await assert.rejects(service.guidance('returns', false, 'Require approval', 'enable:1'), /changed/)
+  await assert.rejects(service.guidance('returns', false, 'Require approval', 'use'), /changed/)
   const sales = new Team(
     peer.url,
     'c'.repeat(43),

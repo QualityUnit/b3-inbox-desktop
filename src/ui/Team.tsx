@@ -1,3 +1,4 @@
+import { OrganizationButton } from './Organization'
 import { departmentName } from '../core/departments'
 import { DepartmentField } from './DepartmentField'
 import { RepoLogin } from './RepoLogin'
@@ -9,6 +10,25 @@ import type { Snapshot } from '../types'
 
 export function DraftPrivacy({ state }: { state: Snapshot }) {
   const { url, department, error } = state.team
+  if (state.workspaceId) {
+    const shared = state.team.sharing
+    return (
+      <div className="draft-privacy">
+        <ShieldCheck aria-hidden="true" />
+        <div>
+          <strong>
+            {!url
+              ? 'Local data only'
+              : error
+                ? 'Sync interrupted'
+                : departmentName(state.departmentNames, department)}
+          </strong>
+          {shared?.drafts ? 'Unsent drafts sync with this department.' : 'Drafts stay on this computer.'}{' '}
+          {shared?.knowledge ? 'Reviewed knowledge is enabled.' : 'Knowledge sharing is off.'}
+        </div>
+      </div>
+    )
+  }
   if (state.team.mode === 'github')
     return <p>Only reviewed knowledge is shared through {url}. Replies stay local.</p>
   if (state.team.mode === 'mesh')
@@ -45,7 +65,9 @@ export function TeamSettings({
   state,
   refresh,
   close,
+  back,
 }: {
+  back: () => void
   state: Snapshot
   refresh: () => Promise<void>
   close: () => void
@@ -73,11 +95,26 @@ export function TeamSettings({
   if (state.settings.mode === 'demo')
     return (
       <div className="scroll prefs">
+        <button type="button" className="link" onClick={back}>
+          ← Overview
+        </button>
         <Protection state={state} refresh={refresh} dept="" />
         <p>Connect a live account to share drafts and guidance.</p>
       </div>
     )
   const connected = !!team.url
+  if (state.workspaceId && !connected)
+    return (
+      <div className="scroll prefs">
+        <button type="button" className="link" onClick={back}>
+          ← Overview
+        </button>
+        <DraftPrivacy state={state} />
+        <p>Choose an assigned department and what to share in your organization.</p>
+        <OrganizationButton />
+        <Protection state={state} refresh={refresh} dept={department} />
+      </div>
+    )
   const scoped = state.items.filter(
     (item) =>
       item.department === department.trim() &&
@@ -108,9 +145,13 @@ export function TeamSettings({
       }}
     >
       <div className="scroll prefs">
+        <button type="button" className="link" onClick={back}>
+          ← Overview
+        </button>
         <Protection state={state} refresh={refresh} dept={department} />
         <DraftPrivacy state={state} />
-        {connected && team.mode === 'cloud' && (
+        {(!connected || team.mode === 'cloud') && <OrganizationButton />}
+        {connected && team.mode === 'cloud' && team.sharing?.knowledge !== false && (
           <div className="notice">
             <label className="line">
               <input
@@ -166,165 +207,172 @@ export function TeamSettings({
             </button>
           </details>
         )}
-        {connected && !state.security?.locked && <Guidance state={state} />}
-        <label>
-          Synchronization
-          <select
-            value={mode}
-            disabled={connected || busy}
-            onChange={(e) => {
-              chooseMode(e.target.value as typeof mode)
-              split(false)
-              setRepo('')
-              setRepoToken('')
-              setPin('')
-              setUrl('')
-              setToken('')
-              setConsent(false)
-            }}
-          >
-            <option value="s3">Own bucket · S3, R2 or compatible</option>
-            <option value="github">Private GitHub · knowledge only</option>
-            <option value="mesh">Direct peers · offline draft review</option>
-            <option value="peer">Designated peer · LAN or VPN</option>
-            <option value="node">Company node</option>
-            <option value="cloud">Encrypted cloud</option>
-          </select>
-        </label>
-        {pinned && !connected && (
-          <label>
-            Coordinator certificate fingerprint
-            <input
-              required
-              placeholder="64 lowercase hexadecimal characters"
-              pattern="[0-9a-f]{64}"
-              value={pin}
-              onChange={(e) => {
-                setPin(e.target.value)
-                setConsent(false)
-              }}
-            />
-          </label>
+        {connected && team.sharing?.knowledge !== false && !state.security?.locked && (
+          <Guidance state={state} />
         )}
-        {mode === 'peer' && (
-          <p>
-            The designated computer must be online to synchronize and approve shared replies. No b3.inbox
-            cloud is used.
-          </p>
-        )}
-        <h4>{accountName(state.settings.mode, state.settings.host)}</h4>
-
-        {mesh && (
-          <p>
-            Exchange drafts while other devices are online. Review conflicting edits here. Direct peers
-            cannot send or resolve shared tickets. Configure the private group on each device first.
-          </p>
-        )}
-        {bucket && (
-          <p>
-            Use a dedicated bucket with conditional writes. Setup writes a synthetic test object to
-            verify concurrent updates. Saved replies and claim records are stored in your bucket.
-          </p>
-        )}
-        {github && (
-          <p>
-            Only guidance you publish goes to GitHub. Repository history retains encrypted versions. No
-            draft coordination.
-          </p>
-        )}
-        {!connected && state.security?.company && !state.security.modes.includes(mode) && (
-          <p role="alert">This mode is not enabled by your company.</p>
-        )}
-        <label>
-          {bucket
-            ? 'Bucket URL'
-            : github
-              ? 'Private repository URL'
-              : mesh
-                ? 'Private group identifier'
-                : 'Team service URL'}
-          <input
-            required
-            readOnly={connected || busy}
-            type="url"
-            list="approved-storage"
-            value={url}
-            placeholder={
-              github
-                ? 'https://github.com/company/guides'
-                : bucket
-                  ? 'https://bucket.s3.eu-central-1.amazonaws.com'
-                  : mesh
-                    ? 'https://support.mesh.invalid'
-                    : mode === 'cloud'
-                      ? 'https://sync.b3inbox.com'
-                      : 'https://192.168.1.20:7360'
-            }
-            onChange={(e) => {
-              setConsent(false)
-              setUrl(e.target.value)
-              if (pinned) setPin(endpoints.find((x) => x.url === e.target.value)?.pin || '')
-            }}
-          />
-        </label>
-        <datalist id="approved-storage">
-          {endpoints.map((x) => (
-            <option key={x.url} value={x.url} />
-          ))}
-        </datalist>
-        {!connected && endpoints.length > 0 && (
-          <div className="line">
-            {endpoints.map((x) => (
-              <button
-                type="button"
-                className="link"
-                key={x.url}
-                onClick={() => {
-                  setUrl(x.url)
-                  setPin(x.pin || '')
+        {!state.workspaceId && (
+          <>
+            <label>
+              Synchronization
+              <select
+                value={mode}
+                disabled={connected || busy}
+                onChange={(e) => {
+                  chooseMode(e.target.value as typeof mode)
+                  split(false)
+                  setRepo('')
+                  setRepoToken('')
+                  setPin('')
+                  setUrl('')
+                  setToken('')
                   setConsent(false)
                 }}
               >
-                Use {x.url}
-              </button>
-            ))}
-          </div>
+                <option value="s3">Own bucket · S3, R2 or compatible</option>
+                <option value="github">Private GitHub · knowledge only</option>
+                <option value="mesh">Direct peers · offline draft review</option>
+                <option value="peer">Designated peer · LAN or VPN</option>
+                <option value="node">Company node</option>
+                <option value="cloud">Encrypted cloud</option>
+              </select>
+            </label>
+            {pinned && !connected && (
+              <label>
+                Coordinator certificate fingerprint
+                <input
+                  required
+                  placeholder="64 lowercase hexadecimal characters"
+                  pattern="[0-9a-f]{64}"
+                  value={pin}
+                  onChange={(e) => {
+                    setPin(e.target.value)
+                    setConsent(false)
+                  }}
+                />
+              </label>
+            )}
+            {mode === 'peer' && (
+              <p>
+                The designated computer must be online to synchronize and approve shared replies. No
+                b3.inbox cloud is used.
+              </p>
+            )}
+            <h4>{accountName(state.settings.mode, state.settings.host)}</h4>
+
+            {mesh && (
+              <p>
+                Exchange drafts while other devices are online. Review conflicting edits here. Direct
+                peers cannot send or resolve shared tickets. Configure the private group on each device
+                first.
+              </p>
+            )}
+            {bucket && (
+              <p>
+                Use a dedicated bucket with conditional writes. Setup writes a synthetic test object to
+                verify concurrent updates. Saved replies and claim records are stored in your bucket.
+              </p>
+            )}
+            {github && (
+              <p>
+                Only guidance you publish goes to GitHub. Repository history retains encrypted versions.
+                No draft coordination.
+              </p>
+            )}
+            {!connected && state.security?.company && !state.security.modes.includes(mode) && (
+              <p role="alert">This mode is not enabled by your company.</p>
+            )}
+            <label>
+              {bucket
+                ? 'Bucket URL'
+                : github
+                  ? 'Private repository URL'
+                  : mesh
+                    ? 'Private group identifier'
+                    : 'Team service URL'}
+              <input
+                required
+                readOnly={connected || busy}
+                type="url"
+                list="approved-storage"
+                value={url}
+                placeholder={
+                  github
+                    ? 'https://github.com/company/guides'
+                    : bucket
+                      ? 'https://bucket.s3.eu-central-1.amazonaws.com'
+                      : mesh
+                        ? 'https://support.mesh.invalid'
+                        : mode === 'cloud'
+                          ? 'https://sync.b3inbox.com'
+                          : 'https://192.168.1.20:7360'
+                }
+                onChange={(e) => {
+                  setConsent(false)
+                  setUrl(e.target.value)
+                  if (pinned) setPin(endpoints.find((x) => x.url === e.target.value)?.pin || '')
+                }}
+              />
+            </label>
+            <datalist id="approved-storage">
+              {endpoints.map((x) => (
+                <option key={x.url} value={x.url} />
+              ))}
+            </datalist>
+            {!connected && endpoints.length > 0 && (
+              <div className="line">
+                {endpoints.map((x) => (
+                  <button
+                    type="button"
+                    className="link"
+                    key={x.url}
+                    onClick={() => {
+                      setUrl(x.url)
+                      setPin(x.pin || '')
+                      setConsent(false)
+                    }}
+                  >
+                    Use {x.url}
+                  </button>
+                ))}
+              </div>
+            )}
+            {state.departmentNames && Object.keys(state.departmentNames).length ? (
+              <label>
+                Department
+                <DepartmentField
+                  names={state.departmentNames}
+                  value={department}
+                  disabled={connected || busy}
+                  empty=""
+                  change={(id) => {
+                    setConsent(false)
+                    setDept(id)
+                  }}
+                />
+              </label>
+            ) : (
+              <label>
+                {scope[0].toUpperCase() + scope.slice(1)} ID
+                <input
+                  required
+                  readOnly={connected || busy || state.settings.mode === 'outlook'}
+                  list="available-departments"
+                  value={department}
+                  onChange={(e) => {
+                    setConsent(false)
+                    setDept(e.target.value)
+                  }}
+                  placeholder="Exact ID from your ticket source"
+                />
+              </label>
+            )}
+            <datalist id="available-departments">
+              {[...new Set(state.items.map((i) => i.department))].map((d) => (
+                <option key={d} value={d} />
+              ))}
+            </datalist>
+          </>
         )}
-        {state.departmentNames && Object.keys(state.departmentNames).length ? (
-          <label>
-            Department
-            <DepartmentField
-              names={state.departmentNames}
-              value={department}
-              disabled={connected || busy}
-              empty=""
-              change={(id) => {
-                setConsent(false)
-                setDept(id)
-              }}
-            />
-          </label>
-        ) : (
-          <label>
-            {scope[0].toUpperCase() + scope.slice(1)} ID
-            <input
-              required
-              readOnly={connected || busy || state.settings.mode === 'outlook'}
-              list="available-departments"
-              value={department}
-              onChange={(e) => {
-                setConsent(false)
-                setDept(e.target.value)
-              }}
-              placeholder="Exact ID from your ticket source"
-            />
-          </label>
-        )}
-        <datalist id="available-departments">
-          {[...new Set(state.items.map((i) => i.department))].map((d) => (
-            <option key={d} value={d} />
-          ))}
-        </datalist>
         {connected ? (
           <label className="line">
             <input
@@ -334,9 +382,11 @@ export function TeamSettings({
               checked={consent}
               onChange={(e) => setConsent(e.target.checked)}
             />
-            {github
-              ? 'Disconnect the repository and forget locally enabled guidance.'
-              : 'Remove pending shared drafts, their chats and enabled guidance from this account.'}{' '}
+            {team.sharing?.drafts === false
+              ? 'Disconnect this department and forget locally enabled shared guides.'
+              : github
+                ? 'Disconnect the repository and forget locally enabled guidance.'
+                : 'Remove pending shared drafts, their chats and enabled guidance from this account.'}{' '}
             Remote copies remain.
           </label>
         ) : (

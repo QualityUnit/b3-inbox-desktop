@@ -19,7 +19,7 @@ const hooks = {
   download: async () => {},
   assist: async (_task: string, text: string) => text,
 }
-async function group(t: TestContext) {
+async function group(t: TestContext, managed = false) {
   const admin = createAdmin('Example')
   const devices = ['Alice', 'Bob', 'Zoe', 'Outside'].map(createDevice)
   const signed = await issuePolicy(admin, {
@@ -27,6 +27,9 @@ async function group(t: TestContext) {
     modes: ['cloud'],
     providers: ['codex'],
     allowExport: true,
+    chatChannels: managed
+      ? [{ scope, room: 'billing', members: devices.slice(0, 2).map((d) => d.device.id) }]
+      : undefined,
   })
   const policy = await verifyPolicy(signed, admin.signingKey)
   const relay = new ChatBuffer()
@@ -169,4 +172,152 @@ test('memory-only relay enforces scope, ciphertext, expiry and pull-only permiss
   const r = page.parse(relay.handle(poll, host, department, true))
   assert.equal(r.items.length, 1)
   assert.equal(page.parse(relay.handle({ ...poll, after: r.cursor }, host, department)).items.length, 0)
+})
+
+test('managed channels require exact signed membership for messages and calls', async (t) => {
+  const {
+    users: [a, b, c],
+  } = await group(t, true)
+  const members = [a.id, b.id].sort()
+  const channel = { room: 'billing', members }
+  const state = await a.run(enable)
+  assert.deepEqual(state.channels, [channel])
+  await b.run(enable)
+  assert.deepEqual((await c.run(enable)).channels, [])
+  const send = { ...channel, op: 'send' as const, text: 'approved' }
+  await a.run(send)
+  assert.equal((await b.run()).messages[0].text, 'approved')
+  assert.equal((await c.run()).messages.length, 0)
+  await assert.rejects(a.run({ ...send, members: [] }), /Channel/)
+  await assert.rejects(a.run({ ...send, members: [a.id, c.id] }), /Channel/)
+  await assert.rejects(a.run({ ...send, room: 'another' }), /Channel/)
+  await assert.rejects(
+    a.run({ ...send, text: '', target: c.id, signal: JSON.stringify({ audience: members }) }),
+    /Channel/,
+  )
+})
+
+test('organization members enter encrypted chat without a helpdesk, setup or presence publication', async (t) => {
+  const { Service } = await import('../src/core/service')
+  const keys = createDevice('Member'),
+    peer = createDevice('Colleague')
+  const db = new DatabaseSync(':memory:')
+  t.after(() => db.close())
+  let selected = 'company',
+    managed = false
+  const client = {
+    view: () => ({ signedIn: true, selected, permissions: { desktop: true } }),
+    chatCredential: async () => ({ token: 'test', expires: Date.now() + 60000 }),
+  }
+  const trust = { keys, status: () => ({ managed }), policy: () => undefined }
+  const create = (organizationId: string) =>
+    new Service(db, {
+      organizationId,
+      trust: trust as any,
+      organizations: client as any,
+      connect: () => {
+        throw Error('Unexpected helpdesk access')
+      },
+      generate: async () => {
+        throw Error('Unexpected AI access')
+      },
+      encrypt: (s) => s,
+      decrypt: (s) => s,
+    })
+  const run = (service: InstanceType<typeof Service>, input: ChatInput = { op: 'poll' }) =>
+    service.teamChat(
+      input,
+      () => false,
+      async () => {},
+    )
+  const requests: string[] = []
+  t.mock.method(globalThis, 'fetch', async (_url: string, args: RequestInit) => {
+    const { op, host, department } = JSON.parse(String(args.body))
+    assert.equal(host, 'b3:organization-chat')
+    assert.equal(department, 'general')
+    requests.push(op)
+    return Response.json(
+      op === 'directory'
+        ? { devices: [keys.device, peer.device] }
+        : { items: [], cursor: 0, more: false },
+    )
+  })
+  assert.equal((await run(create(''))).mode, 'offline')
+  const chat = create('company')
+  const state = await run(chat)
+  assert.equal(state.enabled, true)
+  assert.equal(state.organization, true)
+  assert.equal(state.calls, false)
+  assert.equal(state.blockedExport, true)
+  assert.equal(state.peers.length, 2)
+  assert.deepEqual(requests, ['directory', 'poll'])
+  await run(chat, { ...enable, enabled: false, calls: false })
+  assert.equal((await run(create('company'))).enabled, false)
+  selected = 'other'
+  await assert.rejects(run(chat))
+  selected = 'company'
+  managed = true
+  assert.equal((await run(chat)).mode, 'offline')
+  assert.deepEqual(requests, ['directory', 'poll', 'directory'])
+})
+test('a chat transport alone cannot enable paid group calls or scheduling', async (t) => {
+  const {
+    users: [a, b, c],
+  } = await group(t)
+  const state = await a.run(enable)
+  assert.equal(state.groupCalls, false)
+  const message = { op: 'send' as const, room: 'general', members: [], text: 'Meeting' }
+  await assert.rejects(
+    a.run({ ...message, meeting: { at: Date.now() + 60000, guests: [b.id, c.id], video: false } }),
+    /paid organization/,
+  )
+  for (const signal of [
+    { type: 'invite', members: [a.id, b.id, c.id] },
+    { group: true, type: 'join' },
+  ]) {
+    await assert.rejects(
+      a.run({ ...message, text: '', target: b.id, signal: JSON.stringify(signal) }),
+      /paid organization/,
+    )
+  }
+})
+test('paid meeting time and guests round trip through encrypted organization chat', async (t) => {
+  const { OrganizationChat } = await import('../src/team/organizationChat')
+  const keys = createDevice('Host'),
+    peer = createDevice('Guest')
+  const devices = [keys.device, peer.device]
+  const db = new DatabaseSync(':memory:')
+  t.after(() => db.close())
+  const client = {
+    view: () => ({ signedIn: true, selected: 'company', permissions: { desktop: true } }),
+    chatCredential: async () => ({ token: 'test', expires: Date.now() + 60000 }),
+  }
+  const org = new OrganizationChat(client as any, 'company', { keys, status: () => ({}) } as any)
+  const room = new TeamChat(db)
+  const meeting = { at: Date.now() + 3600000, video: true, guests: [peer.device.id] }
+  const published: Record<string, unknown>[] = []
+  t.mock.method(globalThis, 'fetch', async (_url: string, args: RequestInit) => {
+    const data = JSON.parse(String(args.body))
+    if (data.op === 'directory')
+      return Response.json({ devices, workspace: 'company', groupCallsUntil: Date.now() + 60000 })
+    if (data.op === 'publish') published.push(data)
+    return Response.json({ items: [], more: false, cursor: 1 })
+  })
+  await org.refresh(true)
+  assert.equal((await room.run(org, enable, hooks)).groupCalls, true)
+  const send = { op: 'send' as const, room: 'general', members: [], text: 'Private meeting', meeting }
+  const state = await room.run(org, send, hooks)
+  assert.deepEqual(state.messages.at(-1)?.meeting, meeting)
+  assert.equal(published.length, 1)
+  assert.equal(published[0].group, true)
+  assert.ok(!JSON.stringify(published).includes('Private meeting'))
+  assert.ok(!JSON.stringify(published).includes(String(meeting.at)))
+  for (const invalid of [
+    { at: Date.now() - 1 },
+    { guests: [keys.device.id] },
+    { at: Date.now() + 9 * 86400000 },
+  ]) {
+    await assert.rejects(room.run(org, { ...send, meeting: { ...meeting, ...invalid } }, hooks))
+  }
+  assert.equal(published.length, 1)
 })

@@ -1,0 +1,64 @@
+.privacyGate {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: radial-gradient(ellipse at 50% 20%, #e0f3ee 0%, #f5f8fa 67%);
+}
+.privacyGate section {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  width: min(394px, 100%);
+  border: 1px solid #e0e8e8;
+  border-radius: 24px;
+  padding: 32px;
+  gap: 12px;
+  background: white;
+  box-shadow: 0 12px 50px #234b500e;
+}
+.privacyGate .bub {
+  width: 112px;
+  height: 112px;
+}
+.privacyBrand {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--teal);
+  font-size: 15px;
+  font-weight: 650;
+  letter-spacing: -0.03em;
+}
+.privacyGate p {
+  margin: 0;
+  color: #52646d;
+  font-size: 14px;
+}
+.privacyGate [role='alert'] {
+  color: #963d27;
+}
+.privacyGate button {
+  margin-top: 10px;
+  min-height: 42px;
+  width: 100%;
+  font-size: 14px;
+  gap: 12px;
+}
+.privacyGate code {
+  display: block;
+  padding: 7px 12px;
+  color: var(--teal);
+  background: var(--tint);
+  border-radius: 8px;
+  font-size: 24px;
+  letter-spacing: 0.16em;
+}
+.brand .desktopLock {
+  margin-left: auto;
+  color: var(--teal);
+}
+.shell > aside .brand:has(.desktopLock) {
+  gap: 6px;
+  padding-inline: 4px;
+}

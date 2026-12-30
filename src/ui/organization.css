@@ -1,0 +1,239 @@
+.orgTrigger {
+  min-width: 0;
+  max-width: min(320px, 42vw);
+  gap: 7px;
+  padding: 7px 10px;
+}
+.orgTrigger img,
+.orgWait img {
+  flex: none;
+  width: 17px;
+  height: 17px;
+}
+.orgTrigger b {
+  border-radius: 12px;
+  padding: 0 6px;
+  font-size: 11px;
+  background: var(--teal);
+  color: white;
+}
+.w-top .orgTrigger {
+  margin-left: auto;
+}
+.shell > aside > .orgTrigger {
+  font-size: 12px;
+  width: 100%;
+  max-width: none;
+  margin-bottom: 7px;
+  padding: 6px;
+}
+.shell > aside > .orgTrigger:has(svg) {
+  border-color: transparent;
+  background-color: transparent;
+  color: var(--teal);
+  justify-content: flex-start;
+}
+.shell > aside > .orgTrigger > svg:last-child,
+.shell > aside > .orgTrigger b {
+  margin-left: auto;
+}
+.orgDialog {
+  width: min(520px, calc(100vw - 32px));
+  overflow: hidden;
+}
+.orgDialog header {
+  padding: 14px 18px;
+  height: auto;
+}
+.orgDialog header > div,
+.orgItem > div {
+  min-width: 0;
+  flex: 1;
+}
+.orgDialog p {
+  color: #52646d;
+  font-size: 12px;
+  font-weight: 400;
+  margin: 0;
+}
+.orgDialog header p {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.orgDialog footer {
+  border-top: 1px solid var(--line);
+  padding: 12px 20px;
+  gap: 14px;
+}
+.orgBody {
+  overflow: auto;
+  padding: 20px;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  min-height: 0;
+}
+.orgBody fieldset,
+.orgBody section,
+.orgBody form,
+.orgBody label,
+.orgGrant,
+.orgBody details[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  min-width: 0;
+  align-items: stretch;
+  margin: 0;
+}
+.orgBody fieldset {
+  padding: 0;
+  border: 0;
+  gap: 15px;
+}
+.orgBody h3 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 14px;
+  margin: 0;
+}
+.orgBody section + section,
+.orgActions + section {
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.orgBody label {
+  font-weight: 550;
+  gap: 5px;
+}
+.orgBody summary {
+  cursor: pointer;
+  font-weight: 550;
+  color: var(--teal);
+}
+.orgBody details[open] > * + * {
+  margin-top: 8px;
+}
+.orgBody input,
+.orgBody select,
+.orgBody textarea {
+  min-width: 0;
+  max-width: 100%;
+  font-weight: 400;
+}
+.orgBody .orgConsent {
+  flex-direction: row;
+  align-items: flex-start;
+  font-weight: 400;
+  gap: 9px;
+}
+.orgConsent input {
+  margin-top: 3px;
+}
+.orgBody .orgGrant,
+.orgItem {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 12px;
+}
+.orgBody .orgGrant {
+  gap: 5px;
+}
+.orgItem {
+  width: 100%;
+  text-align: left;
+  white-space: normal;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.orgItem[aria-pressed='true'],
+.orgBody .orgNote {
+  border-color: #97cdc4;
+  color: var(--teal);
+  background: var(--tint);
+}
+.orgItem > span {
+  font-size: 11px;
+  color: var(--teal);
+}
+.orgGrant .orgItem {
+  border: 0;
+  padding: 7px 0 0;
+}
+.orgActions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.orgActions button {
+  flex: 1;
+}
+.orgBody .orgError,
+.orgBody .orgNote {
+  border-radius: 8px;
+  padding: 10px 12px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.orgBody > .orgError,
+.orgBody > .orgNote {
+  margin-bottom: 14px;
+}
+.orgBody .orgError {
+  color: #912d23;
+  background: #fff0ee;
+}
+.orgWait {
+  padding: 14px 0;
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+}
+.orgWait strong {
+  font-size: 16px;
+}
+.orgWait code {
+  padding: 8px 16px;
+  font-size: 24px;
+  letter-spacing: 0.18em;
+  color: var(--teal);
+  background: var(--tint);
+  border-radius: 9px;
+}
+.orgBody .moveRow {
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  cursor: pointer;
+}
+.orgBody .moveRow input {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  margin: 0;
+  accent-color: var(--teal);
+}
+.moveProjects {
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  overflow: hidden;
+}
+.moveProjects .moveRow + .moveRow {
+  border-top: 1px solid var(--line);
+}
+.moveProjects .moveRow:has(:checked) {
+  background: var(--tint);
+}
+.moveRow span {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+.moveRow small {
+  color: var(--muted);
+  font-weight: 400;
+}

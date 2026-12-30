@@ -1,6 +1,8 @@
+import { selectedSpeech, startLive } from './liveDictation'
 import { ipcRenderer } from 'electron'
 // Isolated preload only. The page cannot initiate speech capture via IPC or synthetic clicks.
 export function installDictation() {
+  let live: ReturnType<typeof startLive> | undefined
   const start = (field: Element | null) => {
     if (
       !(field instanceof HTMLElement) ||
@@ -12,6 +14,15 @@ export function installDictation() {
       return
     field.focus()
     if (document.activeElement !== field) return
+    if (live?.field === field) return live.stop()
+    live?.close()
+    const mode = selectedSpeech()
+    if (mode !== 'os') {
+      live = startLive(field, mode, () => {
+        live = undefined
+      })
+      return
+    }
     if (process.platform === 'darwin') ipcRenderer.send('inbox:system-dictation')
     else {
       const notice = document.createElement('div')

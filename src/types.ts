@@ -74,6 +74,7 @@ export interface Settings {
   oauth?: boolean
   learnHistory?: boolean
   indexPrimary?: boolean
+  historyMonths?: number
   historyFrom?: string
   historyTo?: string
   guideTypes?: ('md' | 'txt')[]
@@ -113,14 +114,56 @@ export interface Snapshot {
   syncing: boolean
 }
 export type Guide = ReturnType<import('./knowledge/index').Knowledge['read']>
+export type OrganizationAction =
+  | { type: 'refresh' | 'signIn' | 'cancel' | 'signOut' }
+  | { type: 'switch' | 'accept' | 'revoke'; id: string }
+  | { type: 'create'; name: string }
+  | { type: 'assign'; accountId: string; department: string }
+  | {
+      type: 'connect'
+      accountId: string
+      grantId: string
+      department: string
+      sharing: { drafts: boolean; knowledge: boolean }
+    }
+
+export interface OrganizationView {
+  canCreate?: boolean
+  signedIn: boolean
+  pendingCode?: string
+  permissions?: { roles: string[]; desktop: boolean; directory: boolean; reports: boolean }
+  email?: string
+  selected?: string
+  expires?: number
+  organizations: {
+    id: string
+    name: string
+    role: string
+    colleagues?: string[]
+    groups?: string[]
+    grants: { id: string; host: string; departments: string[]; role: string }[]
+  }[]
+  invitations: { id: string; name: string; role: string }[]
+  devices: { id: string; name: string; current: boolean; expires: number }[]
+}
+
 export interface Api {
+  privacy(): Promise<{ locked: boolean; managed: boolean }>
+  lock(): Promise<void>
+  speechLanguages(): Promise<("en"|"sk")[]>
+  accountPasskeys(): Promise<void>
+  deviceDashboard():Promise<void>
+  deviceApproval(account:string,department:string,request:boolean):Promise<{state:string,code?:string,until?:number}>
+  exportDevice(): Promise<boolean>
+  organization(action?: OrganizationAction): Promise<OrganizationView>
   findText(text: string, next?: boolean): Promise<string>
   wordAttachment(bytes: Uint8Array): Promise<string>
   assistance(input: unknown): Promise<string | undefined>
+  onTeamWake(fn: () => void): () => void
   teamActivity(
     accountId: string,
     since: number,
-  ): Promise<{ enabled: boolean; unread: number; ringing: boolean }>
+  ): Promise<{ enabled: boolean; unread: number; ringing: boolean; live?: boolean }>
   teamChat(
     accountId: string,
     input: import('./team/chatTypes').ChatInput,
@@ -144,6 +187,7 @@ export interface Api {
   ): Promise<{ blocks?: import('./knowledge/vectors').Blocks; publish: boolean }>
   overlap(account: string, department: string): Promise<import('./knowledge/timeline').Report>
   moveStorage(account: string, mode: 'sql' | 'files'): Promise<'sql' | 'files'>
+  supportPortal(): Promise<void>
   openTicket(account: string, id: string, version: number): Promise<void>
   conversation(account: string, id: string, version: number): Promise<Item>
   searchTickets(account: string, query: string): Promise<string[]>
@@ -256,6 +300,7 @@ export interface Account {
   department: string
 }
 export interface Project {
+  workspaceId?: string
   id: string
   name: string
   knowledgeDir: string
@@ -273,7 +318,7 @@ export type NewAccount = Omit<Account, 'id' | 'knowledgeDir'> & {
   target?: number
   dailyDraftLimit?: number
 }
-export interface NewProject extends Omit<Project, 'id' | 'accounts'> {
+export interface NewProject extends Omit<Project, 'id' | 'accounts' | 'workspaceId'> {
   id?: string
   accounts: NewAccount[]
 }
@@ -283,11 +328,14 @@ export interface AgentInfo {
   supported: boolean
 }
 export interface Snapshot {
+  workspaceId?: string
+  personalProjects?: { id: string; name: string; accounts: number }[]
   projects: Project[]
   projectId: string
   accountId: string
   agents: AgentInfo[]
   gmailConfigured?: boolean
+  privateGmail?: boolean
   outlookConfigured: boolean
   zendeskOAuth: boolean
 }
@@ -297,6 +345,8 @@ export interface Api {
   checkProvider(provider: Agent, path: string): Promise<void>
   authorizeOutlook(): Promise<{ email: string; handle: string }>
   authorizeGmail(): Promise<{ email: string; handle: string }>
+  switchWorkspace(workspaceId: string | null): Promise<void>
+  moveProjects(orgId: string, projectIds: string[]): Promise<void>
   switchAccount(projectId: string, accountId: string): Promise<void>
   saveProject(input: NewProject): Promise<void>
   testAccount(account: NewAccount): Promise<void>
@@ -332,6 +382,9 @@ export interface Item {
 export interface Snapshot {
   security?: ReturnType<import('./team/trust').Trust['status']>
   team: {
+    checking?:boolean
+    checkedAt?:number
+    sharing?: { drafts: boolean; knowledge: boolean }
     vectors?: boolean
     github?: string
     peers?: string
@@ -344,6 +397,8 @@ export interface Snapshot {
 export interface Api {
   reconnectRepo(accountId: string, url: string, token: string): Promise<void>
   phoneStatus(): Promise<{
+    appOnly?: boolean
+    verifying?: boolean
     origin: string
     connected: boolean
     pending?: string
@@ -353,6 +408,7 @@ export interface Api {
     allowed: string[]
     grants: string[]
   } | null>
+  phoneCode(): Promise<{ image: string; expires: number } | null>
   phonePair(
     account: string,
     selected: { id: string; version: number }[],
